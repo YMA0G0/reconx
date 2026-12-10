@@ -54,6 +54,7 @@ from .config import ExperimentConfig
 from .diff import Counterexample, diff_test, select_new
 from .ledger import Ledger, LedgerInvariantError
 from .observe import Observation
+from .planner import CexView, PlannerLog, PlannerState
 from .prompts import (
     ANALYST_PROMPT_TOKEN_UPPER_BOUND,
     ANALYST_SYSTEM,
@@ -187,6 +188,9 @@ class RunContext:
     obs_seq: int = 0
     wall_start: float = field(default_factory=time.time)
     notes: list[str] = field(default_factory=list)
+    # A4: hash-chained log of every planner decision (docs/PLANNER_CONTRACT.md)
+    planner: PlannerLog = field(default_factory=PlannerLog)
+    planner_policy: str = "arrival"
 
     @property
     def budgets(self):
@@ -1267,6 +1271,20 @@ def _disclose(ctx: RunContext, cx: Counterexample, rnd: int,
 # main entry
 # --------------------------------------------------------------------------
 
+def _plan(ctx: RunContext, checkpoint: str, rnd: int, disclosed: set[bytes],
+          *, fresh=(), has_compile_error: bool = False):
+    """Ask the A4 planner for a decision and log it (pure given its state)."""
+    return ctx.planner.record(PlannerState(
+        arm=ctx.arm, round=rnd, checkpoint=checkpoint, seed=ctx.seed,
+        limit=ctx.budgets.counterexamples_per_round,
+        rounds_max=ctx.budgets.rounds_max, policy=ctx.planner_policy,
+        fresh=tuple(CexView.of(c) for c in fresh),
+        disclosed=tuple(sorted(d.hex() for d in disclosed)),
+        has_compile_error=has_compile_error,
+        time_left=ctx.time_left(), calls_left=ctx.calls_left(),
+        cand_budget_left=ctx.cand_budget_left()))
+
+
 def run_arm(ctx: RunContext) -> dict[str, Any]:
     if ctx.arm not in ARMS:
         raise ValueError(f"unknown arm {ctx.arm!r}")
@@ -1385,11 +1403,12 @@ def run_arm(ctx: RunContext) -> dict[str, Any]:
             rounds_used = 0
         else:
             for rnd in range(1, ctx.budgets.rounds_max + 1):
-                if not ctx.time_left():
-                    ctx.notes.append("wall-clock budget exhausted before round")
-                    break
-                if not ctx.cand_budget_left():
-                    ctx.notes.append("candidate-execution budget exhausted")
+                dec = _plan(ctx, "round_start", rnd, disclosed)
+                if dec.action == "stop":
+                    ctx.notes.append(
+                        "wall-clock budget exhausted before round"
+                        if dec.reason == "wall_clock_exhausted"
+                        else "candidate-execution budget exhausted")
                     break
                 # re-evaluate the current candidate over the refinement pool
                 if candidate is not None and not candidate.broken:
@@ -1405,10 +1424,17 @@ def run_arm(ctx: RunContext) -> dict[str, Any]:
                 else:
                     fresh = []  # broken candidate: feedback = compile error
 
-                selected = select_new(fresh, disclosed,
-                                      ctx.budgets.counterexamples_per_round)
                 has_compile_error = candidate is None or candidate.broken
-                if not selected and not has_compile_error:
+                dec = _plan(ctx, "after_diff", rnd, disclosed, fresh=fresh,
+                            has_compile_error=has_compile_error)
+                for cx in fresh:  # keep select_new's recurring flag
+                    if cx.input in disclosed:
+                        cx.recurring = True
+                pending: dict[str, list] = {}
+                for cx in fresh:
+                    pending.setdefault(cx.cex_id, []).append(cx)
+                selected = [pending[i].pop(0) for i in dec.selected]
+                if dec.action == "stop":
                     break  # converged: no new counterexamples
                 rounds_used = rnd
                 if selected:
@@ -1416,7 +1442,8 @@ def run_arm(ctx: RunContext) -> dict[str, Any]:
                         disclosed.add(cx.input)
                         _disclose(ctx, cx, rnd, obs_recorded)
                         disclosed_cexps.append(cx)
-                if not ctx.calls_left() or not ctx.time_left():
+                if _plan(ctx, "before_model_call", rnd,
+                         disclosed).action == "stop":
                     ctx.notes.append("budget exhausted before refinement call")
                     status = RESULT_BUDGET
                     break
@@ -1570,6 +1597,7 @@ def run_arm(ctx: RunContext) -> dict[str, Any]:
         ledger_status = "error"
     ctx.ledger.finish_run(ctx.run_id, ledger_status)
     ctx.out_dir.mkdir(parents=True, exist_ok=True)
+    ctx.planner.write(ctx.out_dir / "planner_log.jsonl")
     (ctx.out_dir / "run_result.json").write_text(json.dumps(result, indent=2),
                                                  encoding="utf-8")
     return result
