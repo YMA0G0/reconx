@@ -40,9 +40,11 @@ metric, and ``run_result.json`` deliberately contains no evaluation field.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -1141,3 +1143,420 @@ def render_verification(result: dict[str, Any]) -> str:
     if result["ok"]:
         lines.append("  " + result["note"])
     return "\n".join(lines)
+
+
+def verify_benchmark_suite(
+    benchmark_dir: str | Path,
+    *,
+    expected_cfg: ExperimentConfig | None = None,
+    expected_agent_mode: str | None = None,
+    expected_deep_re: bool | None = None,
+    expected_backend: Any | None = None,
+    backend_factory: Callable[[ExperimentConfig], Any] | None = None,
+    agent_budget_policy: Any | None = None,
+    analysis_tool_settings: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Verify every condition directory inside a 5-condition benchmark output root."""
+    root = Path(benchmark_dir)
+    if not root.is_dir():
+        return {
+            "ok": False,
+            "benchmark_root": str(root),
+            "errors": [f"benchmark directory does not exist: {root}"],
+            "all_conditions_verify_ok": False,
+            "budgets_and_splits_matched": False,
+            "zero_cross_agent_when_disabled": False,
+            "no_terminate_in_pool": False,
+            "no_planner_llm_calls": False,
+            "config_fingerprint_ok": False,
+            "config_fingerprints": {},
+            "conditions": {},
+        }
+
+    expected_conds: tuple[tuple[str, str, bool], ...] = (
+        ("arm_a", "A", True),
+        ("arm_b", "B", True),
+        ("arm_c", "C", True),
+        ("arm_d_without_ctap", "D", False),
+        ("arm_d_with_ctap", "D", True),
+    )
+    errors: list[str] = []
+    cond_results: dict[str, dict[str, Any]] = {}
+    ref_budgets: dict[str, Any] | None = None
+    ref_splits: dict[str, str] | None = None
+    budgets_and_splits_matched = True
+    zero_cross_when_disabled = True
+    no_terminate_in_pool = True
+    no_planner_llm_calls = True
+
+    config_fingerprint_ok = True
+    config_fingerprints: dict[str, str] = {}
+
+    def add_fp_error(message: str) -> None:
+        nonlocal config_fingerprint_ok
+        config_fingerprint_ok = False
+        errors.append(message)
+
+    root_fingerprint: str | None = None
+    root_components: dict[str, Any] | None = None
+    manifest_path = root / "benchmark_manifest.json"
+    if not manifest_path.is_file():
+        add_fp_error(f"MISSING CONFIG FINGERPRINT METADATA: {manifest_path}")
+    else:
+        manifest = _load(manifest_path)
+        if not isinstance(manifest, dict):
+            add_fp_error(f"INVALID benchmark_manifest.json: {manifest_path}")
+        else:
+            fp_value = manifest.get("config_fingerprint")
+            components_value = manifest.get("config_components")
+            if not isinstance(fp_value, str) or not fp_value:
+                add_fp_error("MISSING config_fingerprint in benchmark_manifest.json")
+            else:
+                root_fingerprint = fp_value
+                config_fingerprints["benchmark_manifest.json"] = fp_value
+            if not isinstance(components_value, dict) or not components_value:
+                add_fp_error("MISSING config_components in benchmark_manifest.json")
+            else:
+                root_components = components_value
+
+    report_path = root / "benchmark_report.json"
+    if report_path.is_file():
+        report = _load(report_path)
+        if not isinstance(report, dict):
+            add_fp_error(f"INVALID benchmark_report.json: {report_path}")
+        else:
+            report_fp = report.get("config_fingerprint")
+            controlled = report.get("controlled_constants") or {}
+            if report_fp is None and isinstance(controlled, dict):
+                report_fp = controlled.get("config_fingerprint")
+            if not isinstance(report_fp, str) or not report_fp:
+                add_fp_error("MISSING config_fingerprint in benchmark_report.json")
+            else:
+                config_fingerprints["benchmark_report.json"] = report_fp
+                if root_fingerprint is not None and report_fp != root_fingerprint:
+                    add_fp_error("CONFIG FINGERPRINT MISMATCH in benchmark_report.json")
+            report_components = report.get("config_components")
+            if report_components is None and isinstance(controlled, dict):
+                report_components = controlled.get("config_components")
+            if not isinstance(report_components, dict) or not report_components:
+                add_fp_error("MISSING config_components in benchmark_report.json")
+            elif root_components is not None and report_components != root_components:
+                add_fp_error("CONFIG COMPONENTS MISMATCH in benchmark_report.json")
+
+    # Independent recomputation: stored metadata agreeing with itself is not
+    # proof. When an expected config is supplied, rebuild the canonical
+    # components from that config plus actual split bytes in every condition.
+    independent_fingerprint: str | None = None
+    independent_components: dict[str, Any] | None = None
+    if expected_cfg is None:
+        add_fp_error("MISSING expected_cfg for independent benchmark fingerprint verification")
+    else:
+        backend_obj = expected_backend
+        if backend_obj is None and backend_factory is not None:
+            try:
+                backend_obj = backend_factory(expected_cfg)
+            except Exception as exc:  # noqa: BLE001 - verification must report, not crash
+                add_fp_error(f"INDEPENDENT FINGERPRINT BACKEND RESOLUTION FAILED: {type(exc).__name__}: {exc}")
+        if backend_obj is None:
+            try:
+                from .runner import make_backend
+
+                backend_obj = make_backend(expected_cfg)
+            except Exception as exc:  # noqa: BLE001 - verification must report, not crash
+                add_fp_error(f"INDEPENDENT FINGERPRINT BACKEND RESOLUTION FAILED: {type(exc).__name__}: {exc}")
+
+        recomputed_splits: dict[str, dict[str, str]] | None = None
+        splits_ok = True
+        for _cond_name, _arm_code, _ctap in expected_conds:
+            cond_hashes: dict[str, dict[str, str]] = {}
+            for _tid in expected_cfg.targets:
+                cond_hashes[_tid] = {}
+                for _split_name in ("initial", "refinement", "heldout"):
+                    _sp = root / _cond_name / "splits" / f"{_tid}.{_split_name}.hex"
+                    if not _sp.is_file():
+                        add_fp_error(f"MISSING SPLIT FILE for independent fingerprint in {_cond_name}: {_sp.name}")
+                        splits_ok = False
+                        continue
+                    cond_hashes[_tid][_split_name] = hashlib.sha256(_sp.read_bytes()).hexdigest()
+            if splits_ok:
+                if recomputed_splits is None:
+                    recomputed_splits = cond_hashes
+                elif cond_hashes != recomputed_splits:
+                    add_fp_error(f"SPLIT HASH MISMATCH across conditions (independent recomputation) in {_cond_name}")
+                    splits_ok = False
+
+        if splits_ok and recomputed_splits is not None and backend_obj is not None:
+            try:
+                from .benchmark import compute_benchmark_config_fingerprint
+
+                _mode = expected_agent_mode
+                _deep = expected_deep_re
+                if _mode is None or _deep is None:
+                    _report_for_mode = _load(report_path) if report_path.is_file() else None
+                    _controlled = (
+                        _report_for_mode.get("controlled_constants")
+                        if isinstance(_report_for_mode, dict)
+                        else None
+                    )
+                    if not isinstance(_controlled, dict):
+                        _controlled = {}
+                    if _mode is None:
+                        _mode = str(_controlled.get("agent_mode") or "deterministic")
+                    if _deep is None:
+                        _deep = bool(_controlled.get("deep_re", False))
+                independent_fingerprint, independent_components = (
+                    compute_benchmark_config_fingerprint(
+                        expected_cfg,
+                        backend=backend_obj,
+                        agent_mode=_mode,
+                        deep_re=bool(_deep),
+                        split_hashes=recomputed_splits,
+                        agent_budget_policy=agent_budget_policy,
+                        analysis_tool_settings=analysis_tool_settings,
+                    )
+                )
+                config_fingerprints["independent_recomputation"] = independent_fingerprint
+            except Exception as exc:  # noqa: BLE001 - verification must report, not crash
+                add_fp_error(f"INDEPENDENT FINGERPRINT RECOMPUTATION FAILED: {type(exc).__name__}: {exc}")
+        if independent_fingerprint is not None:
+            if root_fingerprint is not None and independent_fingerprint != root_fingerprint:
+                add_fp_error("CONFIG FINGERPRINT MISMATCH (independent recomputation vs benchmark_manifest.json)")
+            if root_components is not None and independent_components != root_components:
+                _differing = sorted(
+                    str(key)
+                    for key in set(root_components) | set(independent_components or {})
+                    if root_components.get(key) != (independent_components or {}).get(key)
+                )
+                add_fp_error(
+                    "CONFIG COMPONENTS MISMATCH (independent recomputation vs benchmark_manifest.json): "
+                    + ",".join(_differing)
+                )
+
+    for cond_name, arm_code, ctap_expected in expected_conds:
+        cond_dir = root / cond_name
+        if not cond_dir.is_dir():
+            errors.append(f"MISSING CONDITION DIR: {cond_dir}")
+            budgets_and_splits_matched = False
+            continue
+        exp_cfg_raw = _load(cond_dir / "experiment_config.json")
+        if not isinstance(exp_cfg_raw, dict):
+            errors.append(f"MISSING/INVALID experiment_config.json in {cond_dir}")
+            budgets_and_splits_matched = False
+            add_fp_error(f"MISSING/INVALID config fingerprint metadata in {cond_dir}")
+            continue
+
+        exp_fp = exp_cfg_raw.get("config_fingerprint")
+        exp_components = exp_cfg_raw.get("config_components")
+        if not isinstance(exp_fp, str) or not exp_fp:
+            add_fp_error(f"MISSING config_fingerprint in {cond_name}/experiment_config.json")
+        else:
+            config_fingerprints[f"{cond_name}/experiment_config.json"] = exp_fp
+            if root_fingerprint is not None and exp_fp != root_fingerprint:
+                add_fp_error(f"CONFIG FINGERPRINT MISMATCH in {cond_name}/experiment_config.json")
+        if not isinstance(exp_components, dict) or not exp_components:
+            add_fp_error(f"MISSING config_components in {cond_name}/experiment_config.json")
+        elif root_components is not None and exp_components != root_components:
+            add_fp_error(f"CONFIG COMPONENTS MISMATCH in {cond_name}/experiment_config.json")
+
+        # Reconstruct ExperimentConfig from saved experiment_config.json (or expected_cfg)
+        if expected_cfg is not None:
+            import copy
+
+            cfg_cond = copy.deepcopy(expected_cfg)
+            cfg_cond.experiment_id = cond_name
+            cfg_cond.arms = [arm_code]
+        else:
+            from .config import BackendConfig, Budgets, ProcessLimits
+
+            raw_b = exp_cfg_raw.get("backend") or {}
+            cfg_cond = ExperimentConfig(
+                experiment_id=str(exp_cfg_raw.get("experiment_id") or cond_name),
+                targets=list(exp_cfg_raw.get("targets") or []),
+                n_initial=int(exp_cfg_raw.get("n_initial") or 20),
+                n_refinement=int(exp_cfg_raw.get("n_refinement") or 100),
+                n_heldout=int(exp_cfg_raw.get("n_heldout") or 200),
+                repetitions=int(exp_cfg_raw.get("repetitions") or 1),
+                arms=[arm_code],
+                generator_seed=int(exp_cfg_raw.get("generator_seed") or 20261015),
+                model_seed=int(exp_cfg_raw.get("model_seed") or 777),
+                budgets=Budgets(**(exp_cfg_raw.get("budgets") or {})),
+                process=ProcessLimits(**(exp_cfg_raw.get("process") or {})),
+                backend=BackendConfig(
+                    **{
+                        k: v
+                        for k, v in raw_b.items()
+                        if k
+                        in {
+                            "kind",
+                            "base_url",
+                            "model",
+                            "temperature",
+                            "seed",
+                            "max_tokens",
+                            "timeout_s",
+                            "max_http_attempts",
+                            "extra_body",
+                        }
+                    }
+                ),
+            )
+
+        vres = verify_artifacts(cfg_cond, cond_dir)
+        cond_results[cond_name] = {
+            "ok": bool(vres["ok"]),
+            "errors": list(vres["errors"]),
+            "n_expected": vres["n_expected"],
+            "n_evaluated": vres["n_evaluated"],
+        }
+        if not vres["ok"]:
+            for err in vres["errors"]:
+                errors.append(f"[{cond_name}] {err}")
+
+        # Verify identical budgets & split manifests across all 5 conditions
+        cond_budget_sig = {
+            "budgets": exp_cfg_raw.get("budgets"),
+            "targets": exp_cfg_raw.get("targets"),
+            "repetitions": exp_cfg_raw.get("repetitions"),
+            "n_initial": exp_cfg_raw.get("n_initial"),
+            "n_refinement": exp_cfg_raw.get("n_refinement"),
+            "n_heldout": exp_cfg_raw.get("n_heldout"),
+            "generator_seed": exp_cfg_raw.get("generator_seed"),
+            "model_seed": exp_cfg_raw.get("model_seed"),
+        }
+        if ref_budgets is None:
+            ref_budgets = cond_budget_sig
+        elif cond_budget_sig != ref_budgets:
+            budgets_and_splits_matched = False
+            errors.append(f"BUDGET/CONFIG MISMATCH in {cond_name}")
+
+        split_hashes: dict[str, str] = {}
+        splits_dir = cond_dir / "splits"
+        for tid in cfg_cond.targets:
+            for split_name in ("initial", "refinement", "heldout"):
+                sp = splits_dir / f"{tid}.{split_name}.hex"
+                if not sp.is_file():
+                    budgets_and_splits_matched = False
+                    errors.append(f"MISSING SPLIT FILE in {cond_name}: {sp.name}")
+                else:
+                    split_hashes[f"{tid}.{split_name}"] = hashlib.sha256(
+                        sp.read_bytes()
+                    ).hexdigest()
+        if ref_splits is None:
+            ref_splits = split_hashes
+        elif split_hashes != ref_splits:
+            budgets_and_splits_matched = False
+            errors.append(f"SPLIT HASH MISMATCH across conditions in {cond_name}")
+
+        # Every completed cell must carry matching CTAP-safe resume fingerprint metadata.
+        targets_for_cells = list(cfg_cond.targets or exp_cfg_raw.get("targets") or [])
+        for tid in targets_for_cells:
+            for rep in range(int(cfg_cond.repetitions)):
+                run_id = f"{tid}_arm{arm_code}_rep{rep}"
+                cell_dir = cond_dir / tid / f"arm{arm_code}_rep{rep}"
+                meta_path = cell_dir / "cell_meta.json"
+                if not meta_path.is_file():
+                    add_fp_error(f"MISSING cell_meta.json for {cond_name}/{run_id}")
+                    continue
+                cell_meta = _load(meta_path)
+                if not isinstance(cell_meta, dict):
+                    add_fp_error(f"INVALID cell_meta.json for {cond_name}/{run_id}")
+                    continue
+                cell_fp = cell_meta.get("config_fingerprint")
+                if not isinstance(cell_fp, str) or not cell_fp:
+                    add_fp_error(f"MISSING config_fingerprint in {cond_name}/{run_id}/cell_meta.json")
+                    continue
+                config_fingerprints[f"{cond_name}/{run_id}/cell_meta.json"] = cell_fp
+                if root_fingerprint is not None and cell_fp != root_fingerprint:
+                    add_fp_error(f"CONFIG FINGERPRINT MISMATCH in {cond_name}/{run_id}/cell_meta.json")
+                cell_components = cell_meta.get("config_components")
+                if not isinstance(cell_components, dict) or not cell_components:
+                    add_fp_error(f"MISSING config_components in {cond_name}/{run_id}/cell_meta.json")
+                elif root_components is not None and cell_components != root_components:
+                    add_fp_error(f"CONFIG COMPONENTS MISMATCH in {cond_name}/{run_id}/cell_meta.json")
+                if cell_meta.get("condition") not in (None, cond_name):
+                    add_fp_error(f"CONDITION MISMATCH in {cond_name}/{run_id}/cell_meta.json")
+                if cell_meta.get("target") not in (None, tid):
+                    add_fp_error(f"TARGET MISMATCH in {cond_name}/{run_id}/cell_meta.json")
+                if cell_meta.get("rep") not in (None, rep):
+                    add_fp_error(f"REP MISMATCH in {cond_name}/{run_id}/cell_meta.json")
+                if cell_meta.get("run_id") not in (None, run_id):
+                    add_fp_error(f"RUN_ID MISMATCH in {cond_name}/{run_id}/cell_meta.json")
+
+        # Arm D ledger checks (ctap_enabled=False isolation, 0 TERMINATE, 0 planner LLM calls)
+        if arm_code == "D":
+            ledger_path = cond_dir / "ledger.sqlite"
+            if not ledger_path.is_file():
+                errors.append(f"MISSING ledger.sqlite in {cond_name}")
+                no_terminate_in_pool = False
+                no_planner_llm_calls = False
+            else:
+                conn = sqlite3.connect(str(ledger_path))
+                try:
+                    p_calls = int(
+                        conn.execute(
+                            "SELECT COUNT(*) FROM model_calls WHERE role='planner'"
+                        ).fetchone()[0]
+                    )
+                    if p_calls > 0:
+                        no_planner_llm_calls = False
+                        errors.append(
+                            f"{REPRO_ERROR}: {cond_name} recorded {p_calls} planner LLM call(s)"
+                        )
+                    term_cnt = int(
+                        conn.execute(
+                            "SELECT COUNT(*) FROM action_instances WHERE action_type='TERMINATE'"
+                        ).fetchone()[0]
+                    )
+                    if term_cnt > 0:
+                        no_terminate_in_pool = False
+                        errors.append(
+                            f"{REPRO_ERROR}: {cond_name} published {term_cnt} TERMINATE instance(s)"
+                        )
+                    if not ctap_expected:
+                        cross_p = int(
+                            conn.execute(
+                                "SELECT COUNT(*) FROM agent_action_proposals "
+                                "WHERE source='cross_agent' OR creator_agent_id != agent_id"
+                            ).fetchone()[0]
+                        )
+                        cross_r = int(
+                            conn.execute(
+                                "SELECT COUNT(*) FROM action_reuse "
+                                "WHERE creator_agent_id != adopter_agent_id"
+                            ).fetchone()[0]
+                        )
+                        if cross_p > 0 or cross_r > 0:
+                            zero_cross_when_disabled = False
+                            errors.append(
+                                f"{REPRO_ERROR}: {cond_name} recorded cross-agent activity "
+                                f"(proposals={cross_p}, reuses={cross_r}) with ctap_enabled=False"
+                            )
+                finally:
+                    conn.close()
+
+    all_conds_ok = (
+        len(cond_results) == len(expected_conds)
+        and all(v["ok"] for v in cond_results.values())
+    )
+    ok = bool(
+        not errors
+        and all_conds_ok
+        and budgets_and_splits_matched
+        and zero_cross_when_disabled
+        and no_terminate_in_pool
+        and no_planner_llm_calls
+        and config_fingerprint_ok
+    )
+    return {
+        "ok": ok,
+        "benchmark_root": str(root),
+        "errors": errors,
+        "all_conditions_verify_ok": all_conds_ok,
+        "budgets_and_splits_matched": budgets_and_splits_matched,
+        "zero_cross_agent_when_disabled": zero_cross_when_disabled,
+        "no_terminate_in_pool": no_terminate_in_pool,
+        "no_planner_llm_calls": no_planner_llm_calls,
+        "config_fingerprint_ok": config_fingerprint_ok,
+        "config_fingerprints": config_fingerprints,
+        "conditions": cond_results,
+    }

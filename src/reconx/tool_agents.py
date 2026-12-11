@@ -32,6 +32,7 @@ import random
 import re
 import shutil
 import struct
+import subprocess
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -40,8 +41,16 @@ from typing import Any
 
 from . import OUTPUT_LIMIT_EXIT_CODE, TIMEOUT_EXIT_CODE
 from .config import ProcessLimits
+from .deep_re_cache import (
+    DEEP_RE_CACHE_SCHEMA_VERSION,
+    TOOL_NOT_APPLICABLE,
+    TOOL_UNAVAILABLE,
+    build_deep_re_cache_identity,
+    deep_re_environment_identity,
+    is_cache_hit,
+)
 from .diff import Counterexample
-from .observe import BASE_ENV, Observation, run_observed
+from .observe import BASE_ENV, ContainmentError, Observation, run_observed
 from .targets import (
     DEFAULT_BIN_DIR,
     REPO_ROOT,
@@ -69,6 +78,15 @@ DISASM_OUT_CAP = 65536
 DISASM_MAX_CONSTANTS = 24
 DISASM_MAX_SNIPPET_LINES = 16
 DISASM_MAX_LINE_CHARS = 96
+DEEP_RE_TIMEOUT_S = 15.0
+DEEP_RE_GHIDRA_TIMEOUT_S = 60.0
+DEEP_RE_MAX_FUNCTIONS = 32
+DEEP_RE_MAX_TEXT_CHARS = 1024
+DEEP_RE_MAX_HINTS = 16
+GHIDRA_DECOMPILE_MAX_FUNCTIONS = 16
+GHIDRA_DECOMPILE_MAX_OUTPUT_BYTES = 16384
+GHIDRA_DECOMPILE_PER_FUNCTION_TIMEOUT_S = 15.0
+GHIDRA_DECOMPILATION_PROVENANCE = "ghidra_decomp_interface"
 
 # ---- dynamic probe & mutation fuzz bounds ---------------------------------
 PROBE_PREVIEW_BYTES = 64
@@ -449,19 +467,27 @@ def _parse_objdump_disassembly(text: str, binary: Path) -> dict[str, Any]:
     branch_count = 0
     call_count = 0
     compare_count = 0
+    insn_count = 0
     constants: dict[str, None] = {}
+    functions: list[dict[str, Any]] = []
     snippet: list[str] = []
 
     for raw_line in text.splitlines():
         line = raw_line.rstrip()
         if not line:
             continue
-        if _OBJDUMP_FUNC_RE.match(line):
+        fm = _OBJDUMP_FUNC_RE.match(line)
+        if fm:
             func_count += 1
+            if len(functions) < DEEP_RE_MAX_FUNCTIONS:
+                raw_fn = fm.group(1)
+                safe_fn = "<redacted>" if _is_sensitive_string(raw_fn) else raw_fn[:48]
+                functions.append({"name": safe_fn, "offset": line.split()[0]})
             continue
         m = _OBJDUMP_INSN_RE.match(line)
         if not m:
             continue
+        insn_count += 1
         addr, mnem, operands_raw = m.group(1), m.group(2), (m.group(3) or "").strip()
         is_call = _is_call_mnemonic(mnem)
         is_branch = _is_branch_mnemonic(mnem)
@@ -490,15 +516,17 @@ def _parse_objdump_disassembly(text: str, binary: Path) -> dict[str, Any]:
 
     return {
         "function_count": func_count,
+        "instruction_count": insn_count,
         "branch_count": branch_count,
         "call_count": call_count,
         "compare_count": compare_count,
         "immediate_constants": list(constants),
+        "functions": functions,
         "snippet": snippet,
     }
 
 
-def _parse_rizin_aflj(text: str) -> dict[str, Any]:
+def _parse_rizin_aflj(text: str, binary: Path | None = None) -> dict[str, Any]:
     try:
         parsed = json.loads(text.strip() or "[]")
     except ValueError:
@@ -508,24 +536,51 @@ def _parse_rizin_aflj(text: str) -> dict[str, Any]:
     func_count = 0
     call_count = 0
     branch_count = 0
+    insn_count = 0
+    functions: list[dict[str, Any]] = []
     snippet: list[str] = []
     for item in parsed:
         if not isinstance(item, dict):
             continue
         func_count += 1
-        call_count += int(item.get("outdegree") or 0)
-        branch_count += max(0, int(item.get("nbbs") or 1) - 1)
+        outdeg = int(item.get("outdegree") or 0)
+        nbbs = int(item.get("nbbs") or 0)
+        ninstrs = int(item.get("ninstrs") or 0)
+        edges = int(item.get("edges") or 0)
+        call_count += outdeg
+        branch_count += max(0, nbbs - 1)
+        insn_count += ninstrs
+        off = int(item.get("offset") or 0)
+        size = int(item.get("size") or 0)
+        raw_name = str(item.get("name") or f"fcn.{off:x}")
+        if binary is not None:
+            raw_name = raw_name.replace(str(binary), "<binary>").replace(binary.name, "<binary>")
+        safe_name = "<redacted>" if _is_sensitive_string(raw_name) else raw_name[:48]
+        if len(functions) < DEEP_RE_MAX_FUNCTIONS:
+            functions.append(
+                {
+                    "name": safe_name,
+                    "offset": f"0x{off:x}",
+                    "size": size,
+                    "nbbs": nbbs,
+                    "ninstrs": ninstrs,
+                    "edges": edges,
+                }
+            )
         if len(snippet) < DISASM_MAX_SNIPPET_LINES:
-            off = int(item.get("offset") or 0)
-            size = int(item.get("size") or 0)
-            nbbs = int(item.get("nbbs") or 0)
-            snippet.append(f"0x{off:x}: func size={size} bbs={nbbs}"[:DISASM_MAX_LINE_CHARS])
+            snippet.append(
+                f"0x{off:x}: {safe_name} size={size} bbs={nbbs} insns={ninstrs}"[
+                    :DISASM_MAX_LINE_CHARS
+                ]
+            )
     return {
         "function_count": func_count,
+        "instruction_count": insn_count,
         "branch_count": branch_count,
         "call_count": call_count,
         "compare_count": 0,
         "immediate_constants": [],
+        "functions": functions,
         "snippet": snippet,
     }
 
@@ -538,25 +593,17 @@ def inspect_disassembly(
     limits: ProcessLimits | None = None,
     prefer_rizin: bool = False,
 ) -> dict[str, Any]:
-    """Bounded, path-free static disassembly feature extraction via ``run_observed``."""
+    """Bounded, path-free static disassembly feature extraction via ``run_observed``.
+
+    When ``rizin`` is installed, extracts structured JSON function lists (``aflj``)
+    alongside ``objdump`` instruction/branch/constant summaries.
+    """
     resolved = resolve_tool_binary(binary, allowed_roots)
     tool_paths = _resolve_re_tool_paths()
-    chosen_tool: str | None = None
-    argv: list[str] | None = None
-
     rizin_exe = tool_paths["rizin"][0]
     objdump_exe = tool_paths["objdump"][0]
-    if prefer_rizin and rizin_exe is not None:
-        chosen_tool = "rizin"
-        argv = [rizin_exe, "-2", "-q", "-c", "aaa; aflj", str(resolved)]
-    elif objdump_exe is not None:
-        chosen_tool = "objdump"
-        argv = [objdump_exe, "-d", "--no-show-raw-insn", str(resolved)]
-    elif rizin_exe is not None:
-        chosen_tool = "rizin"
-        argv = [rizin_exe, "-2", "-q", "-c", "aaa; aflj", str(resolved)]
 
-    if argv is None or chosen_tool is None:
+    if rizin_exe is None and objdump_exe is None:
         return {
             "evidence_id": evidence_id,
             "available": False,
@@ -566,10 +613,12 @@ def inspect_disassembly(
             "output_limit": False,
             "execs": 0,
             "function_count": 0,
+            "instruction_count": 0,
             "branch_count": 0,
             "call_count": 0,
             "compare_count": 0,
             "immediate_constants": [],
+            "functions": [],
             "snippet": [],
         }
 
@@ -584,31 +633,681 @@ def inspect_disassembly(
         if limits is not None
         else DISASM_OUT_CAP
     )
-    obs = run_observed(
-        argv,
-        b"",
-        timeout_s=timeout_s,
-        mem_mb=mem_mb,
-        out_cap_bytes=out_cap,
-        env=BASE_ENV,
-    )
-    decoded = obs.stdout.decode("utf-8", "replace")
-    features = (
-        _parse_rizin_aflj(decoded)
-        if chosen_tool == "rizin"
-        else _parse_objdump_disassembly(decoded, resolved)
-    )
+
+    obj_features: dict[str, Any] | None = None
+    rz_features: dict[str, Any] | None = None
+    execs = 0
+    exit_code: int | None = None
+    timed_out = False
+    output_limit = False
+
+    if objdump_exe is not None and not prefer_rizin:
+        obs_obj = run_observed(
+            [objdump_exe, "-d", "--no-show-raw-insn", str(resolved)],
+            b"",
+            timeout_s=timeout_s,
+            mem_mb=mem_mb,
+            out_cap_bytes=out_cap,
+            env=BASE_ENV,
+        )
+        execs += 1
+        exit_code = obs_obj.exit_code
+        timed_out = obs_obj.timed_out
+        output_limit = obs_obj.output_limit
+        obj_features = _parse_objdump_disassembly(
+            obs_obj.stdout.decode("utf-8", "replace"), resolved
+        )
+
+    if rizin_exe is not None:
+        obs_rz = run_observed(
+            [rizin_exe, "-2", "-q", "-c", "aaa; aflj", str(resolved)],
+            b"",
+            timeout_s=min(DEEP_RE_TIMEOUT_S, timeout_s),
+            mem_mb=mem_mb,
+            out_cap_bytes=out_cap,
+            env=BASE_ENV,
+        )
+        execs += 1
+        if exit_code is None:
+            exit_code = obs_rz.exit_code
+        timed_out = timed_out or obs_rz.timed_out
+        output_limit = output_limit or obs_rz.output_limit
+        rz_features = _parse_rizin_aflj(
+            obs_rz.stdout.decode("utf-8", "replace"), resolved
+        )
+
+    if obj_features is not None and rz_features is not None:
+        chosen_tool = "objdump+rizin"
+        merged = {
+            "function_count": max(
+                obj_features["function_count"], rz_features["function_count"]
+            ),
+            "instruction_count": max(
+                obj_features["instruction_count"], rz_features["instruction_count"]
+            ),
+            "branch_count": obj_features["branch_count"] or rz_features["branch_count"],
+            "call_count": obj_features["call_count"] or rz_features["call_count"],
+            "compare_count": obj_features["compare_count"],
+            "immediate_constants": obj_features["immediate_constants"],
+            "functions": rz_features["functions"] or obj_features["functions"],
+            "snippet": obj_features["snippet"] or rz_features["snippet"],
+        }
+    elif rz_features is not None:
+        chosen_tool = "rizin"
+        merged = rz_features
+    else:
+        chosen_tool = "objdump"
+        assert obj_features is not None
+        merged = obj_features
+
     return {
         "evidence_id": evidence_id,
         "available": True,
         "tool": chosen_tool,
-        "exit_code": obs.exit_code,
-        "timed_out": obs.timed_out,
-        "output_limit": obs.output_limit,
-        "execs": 1,
-        **features,
+        "exit_code": exit_code,
+        "timed_out": timed_out,
+        "output_limit": output_limit,
+        "execs": execs,
+        **merged,
     }
 
+
+def _scrub_re_text(text: str, extra_paths: Sequence[str | Path] = ()) -> str:
+    cleaned = text
+    for p in extra_paths:
+        sp = str(p)
+        if sp:
+            cleaned = cleaned.replace(sp, "<path>")
+        try:
+            name = Path(sp).name
+            if name and len(name) >= 3:
+                cleaned = cleaned.replace(name, "<bin>")
+        except OSError:
+            pass
+    cleaned = cleaned.replace(str(REPO_ROOT), "<repo>")
+    safe_lines = [
+        ln.strip()
+        for ln in cleaned.splitlines()
+        if ln.strip() and not _is_sensitive_string(ln.replace("<path>", "").replace("<bin>", "").replace("<repo>", ""))
+    ]
+    return "\n".join(safe_lines)[:DEEP_RE_MAX_TEXT_CHARS]
+
+
+def _extract_pseudoc_hints(text: str, extra_paths: Sequence[str | Path] = ()) -> list[str]:
+    scrubbed = _scrub_re_text(text, extra_paths=extra_paths)
+    hints: list[str] = []
+    for ln in scrubbed.splitlines():
+        if len(hints) >= DEEP_RE_MAX_HINTS:
+            break
+        hints.append(ln[:DISASM_MAX_LINE_CHARS])
+    return hints
+
+
+def _ghidra_post_script_path() -> Path:
+    return Path(__file__).parent / "ghidra_scripts" / "ExportDecompiledFunctions.java"
+
+
+def _sha256_file(path: Path) -> str:
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return TOOL_UNAVAILABLE
+
+
+def _truncate_utf8_text(text: str, max_bytes: int) -> str:
+    if max_bytes <= 0:
+        return ""
+    out: list[str] = []
+    used = 0
+    for char in text:
+        size = len(char.encode("utf-8", errors="ignore"))
+        if used + size > max_bytes:
+            break
+        out.append(char)
+        used += size
+    return "".join(out)
+
+
+def _code_line_is_sensitive(line: str) -> bool:
+    lowered = line.lower()
+    if any(target_id in lowered for target_id in TARGET_IDS):
+        return True
+    if _SOURCE_NAME_RE.search(line):
+        return True
+    return bool(
+        _POSIX_FS_PATH_RE.search(line)
+        or _WIN_DRIVE_OR_UNC_RE.search(line)
+        or _WIN_BACKSLASH_PATH_RE.search(line)
+    )
+
+
+def _sanitize_code_text(
+    text: str,
+    *,
+    extra_paths: Sequence[str | Path] = (),
+) -> str:
+    cleaned = str(text).replace("\r\n", "\n").replace("\r", "\n")
+    for item in extra_paths:
+        raw_path = str(item)
+        if raw_path:
+            cleaned = cleaned.replace(raw_path, "<path>")
+        try:
+            name = Path(raw_path).name
+        except OSError:
+            name = ""
+        if name and len(name) >= 3:
+            cleaned = cleaned.replace(name, "<bin>")
+    cleaned = cleaned.replace(str(REPO_ROOT), "<repo>")
+    lines: list[str] = []
+    for raw_line in cleaned.splitlines():
+        line = "".join(
+            char if char == "\t" or (ord(char) >= 32 and ord(char) != 127) else " "
+            for char in raw_line
+        ).rstrip()
+        if _code_line_is_sensitive(line):
+            line = "/* redacted */"
+        lines.append(line)
+    return "\n".join(lines).strip()
+
+
+def _sanitize_code_single_line(text: Any, *, extra_paths: Sequence[str | Path] = ()) -> str:
+    cleaned = _sanitize_code_text(str(text or ""), extra_paths=extra_paths)
+    return cleaned.splitlines()[0].strip() if cleaned.splitlines() else ""
+
+
+def _diagnostic_lines(
+    text: str,
+    *,
+    extra_paths: Sequence[str | Path] = (),
+) -> list[str]:
+    scrubbed = _scrub_re_text(text, extra_paths=extra_paths)
+    out: list[str] = []
+    for line in scrubbed.splitlines():
+        if line.startswith("DECOMPILE_HINT"):
+            continue
+        out.append(line[:160])
+        if len(out) >= 8:
+            break
+    return out
+
+
+def _validate_ghidra_decompiler_output(
+    data: Any,
+    *,
+    extra_paths: Sequence[str | Path] = (),
+    max_output_bytes: int = GHIDRA_DECOMPILE_MAX_OUTPUT_BYTES,
+) -> tuple[list[dict[str, Any]], int, bool, int] | None:
+    if not isinstance(data, dict):
+        return None
+    if data.get("provenance") != GHIDRA_DECOMPILATION_PROVENANCE:
+        return None
+    raw_entries = data.get("functions_decompiled")
+    if not isinstance(raw_entries, list) or not raw_entries:
+        return None
+
+    valid: list[dict[str, Any]] = []
+    failed = 0
+    truncated = bool(data.get("truncated"))
+    output_limit = max(1, int(max_output_bytes))
+    cumulative_bytes = 0
+    for item in raw_entries:
+        if not isinstance(item, dict):
+            failed += 1
+            continue
+        raw_code = item.get("c_code")
+        if not isinstance(raw_code, str):
+            failed += 1
+            continue
+        remaining_bytes = output_limit - cumulative_bytes
+        if remaining_bytes <= 0:
+            truncated = True
+            failed += 1
+            break
+        sanitized_code = _sanitize_code_text(raw_code, extra_paths=extra_paths)
+        bounded_code = _truncate_utf8_text(sanitized_code, remaining_bytes).strip()
+        if len(bounded_code.encode("utf-8")) < len(sanitized_code.encode("utf-8")):
+            truncated = True
+        if not bounded_code:
+            failed += 1
+            continue
+        cumulative_bytes += len(bounded_code.encode("utf-8"))
+        c_code = bounded_code
+        valid.append(
+            {
+                "name": _sanitize_code_single_line(item.get("name") or "<function>", extra_paths=extra_paths)
+                or "<function>",
+                "entry": _sanitize_code_single_line(item.get("entry") or "", extra_paths=extra_paths),
+                "signature": _sanitize_code_single_line(
+                    item.get("signature") or item.get("name") or "<function>",
+                    extra_paths=extra_paths,
+                )
+                or "<function>",
+                "c_code": c_code,
+            }
+        )
+    if not valid:
+        return None
+    total_seen_raw = data.get("total_functions_seen")
+    total_seen = int(total_seen_raw) if isinstance(total_seen_raw, int) and not isinstance(total_seen_raw, bool) else len(raw_entries)
+    return valid, failed, truncated, max(total_seen, len(raw_entries))
+
+
+def run_deep_re_preanalysis(
+    binary: str | Path,
+    *,
+    cache_dir: str | Path,
+    evidence_id: str,
+    allowed_roots: Sequence[str | Path] | None = None,
+    limits: ProcessLimits | None = None,
+    rizin_bin: str | None = None,
+    ghidra_bin: str | None = None,
+) -> dict[str, Any]:
+    """Run Round-0 deep RE pre-analysis with cache-safe, provenance-strict tools.
+
+    Rizin may contribute structured function/CFG features. Ghidra pseudocode is
+    accepted only from the bundled ``ExportDecompiledFunctions`` post-script,
+    whose JSON output must carry ``ghidra_decomp_interface`` provenance and at
+    least one valid decompiled function. Ghidra stdout is diagnostics only and
+    is never treated as pseudocode.
+    """
+    resolved = resolve_tool_binary(binary, allowed_roots)
+    meta = inspect_binary(resolved)
+    sha256 = str(meta.get("sha256") or "")
+    cache_root = Path(cache_dir)
+
+    tool_paths = _resolve_re_tool_paths()
+    rz_exe = rizin_bin if rizin_bin is not None else tool_paths["rizin"][0]
+    gh_exe = ghidra_bin if ghidra_bin is not None else tool_paths["ghidra"][0]
+    mem_mb = min(EXTERNAL_MEM_MB, limits.mem_mb) if limits is not None else EXTERNAL_MEM_MB
+    out_cap = (
+        min(DISASM_OUT_CAP, limits.out_cap_bytes)
+        if limits is not None
+        else DISASM_OUT_CAP
+    )
+    gh_max_output_bytes = min(GHIDRA_DECOMPILE_MAX_OUTPUT_BYTES, out_cap)
+    effective_mem_mb = mem_mb
+    process_timeout_s = float(limits.timeout_s) if limits is not None else None
+    rizin_timeout_s = (
+        min(DEEP_RE_TIMEOUT_S, process_timeout_s)
+        if process_timeout_s is not None
+        else DEEP_RE_TIMEOUT_S
+    )
+    ghidra_timeout_s = (
+        min(DEEP_RE_GHIDRA_TIMEOUT_S, process_timeout_s)
+        if process_timeout_s is not None
+        else DEEP_RE_GHIDRA_TIMEOUT_S
+    )
+    per_function_timeout_s = max(
+        1,
+        int(
+            min(GHIDRA_DECOMPILE_PER_FUNCTION_TIMEOUT_S, process_timeout_s)
+            if process_timeout_s is not None
+            else GHIDRA_DECOMPILE_PER_FUNCTION_TIMEOUT_S
+        ),
+    )
+
+    script_path = _ghidra_post_script_path()
+    script_exists = script_path.is_file()
+    post_script_sha256 = (
+        _sha256_file(script_path)
+        if script_exists
+        else (TOOL_UNAVAILABLE if gh_exe else TOOL_NOT_APPLICABLE)
+    )
+    selected_tools = sorted(
+        tool
+        for tool, exe in (("rizin", rz_exe), ("ghidra", gh_exe))
+        if exe
+    )
+    env_identity = deep_re_environment_identity(
+        deep_re=True,
+        limits=limits,
+        selected_tools=selected_tools,
+        rizin_exe=rz_exe,
+        ghidra_exe=gh_exe,
+        timeout_sec=rizin_timeout_s,
+        ghidra_timeout_sec=ghidra_timeout_s,
+        per_function_timeout_sec=per_function_timeout_s,
+        max_functions=GHIDRA_DECOMPILE_MAX_FUNCTIONS,
+        max_output_bytes=gh_max_output_bytes,
+        mem_mb=effective_mem_mb,
+        post_script_sha256=post_script_sha256,
+    )
+    identity_sha, identity = build_deep_re_cache_identity(
+        binary_sha256=sha256,
+        rizin_version=str(env_identity.get("rizin_version") or TOOL_UNAVAILABLE),
+        ghidra_version=str(env_identity.get("ghidra_version") or TOOL_UNAVAILABLE),
+        selected_tools=selected_tools,
+        analysis_settings=env_identity.get("analysis_settings") or {},
+    )
+    cache_file = (
+        cache_root / f"deep_re_{sha256[:12]}_{identity_sha[:16]}.json"
+        if sha256
+        else cache_root / f"deep_re_{identity_sha[:16]}.json"
+    )
+
+    if cache_file.is_file():
+        try:
+            cached_payload = json.loads(cache_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cached_payload = None
+        if is_cache_hit(cached_payload, expected_identity=identity, expected_sha=identity_sha):
+            assert isinstance(cached_payload, dict)
+            return {
+                **cached_payload,
+                "evidence_id": evidence_id,
+                "cached": True,
+                "execs": 0,
+                "external_execs": 0,
+            }
+
+    tools_used: list[str] = []
+    total_execs = 0
+    functions: list[dict[str, Any]] = []
+    immediate_constants: list[str] = []
+    disasm_snippet_hints: list[str] = []
+    cfg_summary: dict[str, int] = {
+        "function_count": 0,
+        "instruction_count": 0,
+        "branch_count": 0,
+        "call_count": 0,
+        "compare_count": 0,
+    }
+
+    rizin_success = False
+    rizin_status = "not_selected"
+    if rz_exe:
+        rizin_status = "error"
+        try:
+            obs_rz = run_observed(
+                [str(rz_exe), "-2", "-q", "-c", "aaa; aflj", str(resolved)],
+                b"",
+                timeout_s=rizin_timeout_s,
+                mem_mb=mem_mb,
+                out_cap_bytes=out_cap,
+                env=BASE_ENV,
+            )
+        except subprocess.TimeoutExpired:
+            total_execs += 1
+            rizin_status = "timeout"
+            obs_rz = None
+        except (ContainmentError, OSError):
+            total_execs += 1
+            rizin_status = "error"
+            obs_rz = None
+        if obs_rz is not None:
+            total_execs += 1
+            if obs_rz.timed_out:
+                rizin_status = "timeout"
+            elif obs_rz.output_limit:
+                rizin_status = "output_limit"
+            elif obs_rz.exit_code != 0:
+                rizin_status = "error"
+            else:
+                rz_text = obs_rz.stdout.decode("utf-8", "replace")
+                try:
+                    parsed_rz = json.loads(rz_text.strip() or "")
+                except ValueError:
+                    parsed_rz = None
+                if not isinstance(parsed_rz, list):
+                    rizin_status = "error"
+                else:
+                    rizin_success = True
+                    rizin_status = "ok"
+                    tools_used.append("rizin")
+                    rz_parsed = _parse_rizin_aflj(rz_text, resolved)
+                    functions = list(rz_parsed.get("functions") or [])
+                    cfg_summary["function_count"] = int(rz_parsed.get("function_count") or 0)
+                    cfg_summary["instruction_count"] = int(rz_parsed.get("instruction_count") or 0)
+                    cfg_summary["branch_count"] = int(rz_parsed.get("branch_count") or 0)
+                    cfg_summary["call_count"] = int(rz_parsed.get("call_count") or 0)
+                    disasm_snippet_hints.extend(list(rz_parsed.get("snippet") or [])[:8])
+
+    ghidra_metadata: dict[str, Any] = {
+        "status": "not_selected" if not gh_exe else "pending",
+        "exit_code": None,
+        "timed_out": False,
+        "output_limit": False,
+        "script_sha256": post_script_sha256,
+        "functions_total": 0,
+        "functions_emitted": 0,
+        "functions_failed": 0,
+        "truncated": False,
+        "diagnostics": [],
+    }
+    decompiled_functions: list[dict[str, Any]] = []
+    pseudocode_extracted = False
+    pseudocode_provenance: str | None = None
+    ghidra_success = False
+    ghidra_cache_success = False
+
+    if gh_exe:
+        if not script_exists:
+            ghidra_metadata["status"] = "script_missing"
+        else:
+            cache_root.mkdir(parents=True, exist_ok=True)
+            tmp_root = cache_root / "ghidra_tmp"
+            proj_dir = tmp_root / f"proj_{sha256[:12] or identity_sha[:12]}"
+            out_json = tmp_root / f"decompile_{sha256[:12] or identity_sha[:12]}.json"
+            proj_dir.mkdir(parents=True, exist_ok=True)
+            extra_paths = (resolved, proj_dir, cache_root, tmp_root)
+            argv = [
+                str(gh_exe),
+                str(proj_dir),
+                f"rx_{sha256[:12] or identity_sha[:12]}",
+                "-import",
+                str(resolved),
+                "-postScript",
+                "ExportDecompiledFunctions.java",
+                str(out_json),
+                str(GHIDRA_DECOMPILE_MAX_FUNCTIONS),
+                str(gh_max_output_bytes),
+                str(per_function_timeout_s),
+                "-scriptPath",
+                str(script_path.parent),
+                "-deleteProject",
+            ]
+            obs_gh: Observation | None = None
+            try:
+                try:
+                    obs_gh = run_observed(
+                        argv,
+                        b"",
+                        timeout_s=ghidra_timeout_s,
+                        mem_mb=mem_mb,
+                        out_cap_bytes=out_cap,
+                        env=BASE_ENV,
+                    )
+                    total_execs += 1
+                except subprocess.TimeoutExpired:
+                    total_execs += 1
+                    ghidra_metadata.update(
+                        {
+                            "status": "timeout",
+                            "timed_out": True,
+                            "diagnostics": ["subprocess timeout"],
+                        }
+                    )
+                except (ContainmentError, OSError) as exc:
+                    total_execs += 1
+                    ghidra_metadata.update(
+                        {
+                            "status": "error",
+                            "diagnostics": [f"{type(exc).__name__}: ghidra invocation failed"],
+                        }
+                    )
+
+                if obs_gh is not None:
+                    ghidra_metadata["exit_code"] = obs_gh.exit_code
+                    ghidra_metadata["timed_out"] = bool(obs_gh.timed_out)
+                    ghidra_metadata["output_limit"] = bool(obs_gh.output_limit)
+                    stdout_text = obs_gh.stdout.decode("utf-8", "replace")
+                    stderr_text = obs_gh.stderr.decode("utf-8", "replace")
+                    ghidra_metadata["diagnostics"] = _diagnostic_lines(
+                        f"{stderr_text}\n{stdout_text}",
+                        extra_paths=extra_paths,
+                    )
+                    if obs_gh.timed_out:
+                        ghidra_metadata["status"] = "timeout"
+                    elif obs_gh.output_limit:
+                        ghidra_metadata["status"] = "output_limit"
+                    elif obs_gh.exit_code != 0:
+                        ghidra_metadata["status"] = "error"
+                    elif not out_json.is_file():
+                        ghidra_metadata["status"] = "empty_decompiler_output"
+                    else:
+                        try:
+                            decompile_data = json.loads(out_json.read_text(encoding="utf-8"))
+                        except (OSError, ValueError):
+                            decompile_data = None
+                        validated = _validate_ghidra_decompiler_output(
+                            decompile_data,
+                            extra_paths=extra_paths,
+                            max_output_bytes=gh_max_output_bytes,
+                        )
+                        if validated is None:
+                            ghidra_metadata["status"] = "empty_decompiler_output"
+                        else:
+                            valid_entries, failed_count, output_truncated, total_seen = validated
+                            decompiled_functions = valid_entries
+                            pseudocode_extracted = True
+                            pseudocode_provenance = GHIDRA_DECOMPILATION_PROVENANCE
+                            ghidra_success = True
+                            ghidra_cache_success = failed_count == 0 and not output_truncated
+                            ghidra_metadata.update(
+                                {
+                                    "status": "ok" if ghidra_cache_success else "partial",
+                                    "functions_total": total_seen,
+                                    "functions_emitted": len(valid_entries),
+                                    "functions_failed": failed_count,
+                                    "truncated": bool(output_truncated),
+                                }
+                            )
+                            if "ghidra" not in tools_used:
+                                tools_used.append("ghidra")
+            finally:
+                shutil.rmtree(proj_dir, ignore_errors=True)
+                try:
+                    out_json.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                try:
+                    tmp_root.rmdir()
+                except OSError:
+                    pass
+
+    fallback_available = False
+    if not tools_used and tool_paths["objdump"][0] is not None:
+        dis = inspect_disassembly(
+            resolved,
+            evidence_id=f"{evidence_id}:objdump",
+            allowed_roots=allowed_roots,
+            limits=limits,
+            prefer_rizin=False,
+        )
+        if dis.get("available"):
+            fallback_available = True
+            tools_used.append(str(dis.get("tool") or "objdump"))
+            total_execs += int(dis.get("execs") or 0)
+            if not functions:
+                functions = list(dis.get("functions") or [])
+            immediate_constants = list(dis.get("immediate_constants") or [])
+            cfg_summary = {
+                "function_count": int(dis.get("function_count") or 0),
+                "instruction_count": int(dis.get("instruction_count") or 0),
+                "branch_count": int(dis.get("branch_count") or 0),
+                "call_count": int(dis.get("call_count") or 0),
+                "compare_count": int(dis.get("compare_count") or 0),
+            }
+            disasm_snippet_hints = list(dis.get("snippet") or [])[:8]
+
+    pseudoc_hints: list[str] = []
+    if pseudocode_extracted:
+        for entry in decompiled_functions:
+            for raw_line in str(entry.get("c_code") or "").splitlines():
+                line = raw_line.strip()
+                if not line or _code_line_is_sensitive(line):
+                    continue
+                pseudoc_hints.append(line[:DISASM_MAX_LINE_CHARS])
+                if len(pseudoc_hints) >= DEEP_RE_MAX_HINTS:
+                    break
+            if len(pseudoc_hints) >= DEEP_RE_MAX_HINTS:
+                break
+
+    selected_successes: list[bool] = []
+    if "rizin" in selected_tools:
+        selected_successes.append(rizin_success)
+    if "ghidra" in selected_tools:
+        selected_successes.append(ghidra_success)
+    ok = bool(selected_tools) and all(selected_successes)
+    cache_ok = bool(
+        selected_tools
+        and all(selected_successes)
+        and ("ghidra" not in selected_tools or (pseudocode_extracted and ghidra_cache_success))
+        and ghidra_metadata.get("status") not in ("timeout", "output_limit", "error")
+        and not bool(ghidra_metadata.get("truncated"))
+    )
+    available = bool(tools_used or fallback_available)
+
+    if cache_ok:
+        overall_status = "ok"
+    elif gh_exe and str(ghidra_metadata.get("status")) == "partial":
+        overall_status = "partial"
+    elif gh_exe and not ghidra_success:
+        overall_status = str(ghidra_metadata.get("status") or "empty_decompiler_output")
+    elif selected_tools and not rizin_success and "rizin" in selected_tools:
+        overall_status = rizin_status
+    elif fallback_available:
+        overall_status = "fallback_only"
+    elif selected_tools:
+        overall_status = "error"
+    else:
+        overall_status = "unavailable"
+
+    payload: dict[str, Any] = {
+        "version": TOOL_AGENTS_VERSION,
+        "evidence_id": evidence_id,
+        "binary_sha256": sha256,
+        "format": meta.get("format"),
+        "arch": meta.get("arch"),
+        "cached": False,
+        "tools_used": tools_used,
+        "available": available,
+        "ok": ok,
+        "status": overall_status,
+        "execs": total_execs,
+        "external_execs": total_execs,
+        "cfg_summary": cfg_summary,
+        "functions": functions[:DEEP_RE_MAX_FUNCTIONS],
+        "immediate_constants": immediate_constants[:DISASM_MAX_CONSTANTS],
+        "pseudoc_hints": pseudoc_hints[:DEEP_RE_MAX_HINTS],
+        "disasm_snippet_hints": disasm_snippet_hints[:DISASM_MAX_SNIPPET_LINES],
+        "cache_schema_version": DEEP_RE_CACHE_SCHEMA_VERSION,
+        "cache_identity": identity,
+        "cache_sha256": identity_sha,
+        "cache_ok": cache_ok,
+        "tool_versions": {
+            "rizin": env_identity.get("rizin_version", TOOL_UNAVAILABLE),
+            "ghidra": env_identity.get("ghidra_version", TOOL_UNAVAILABLE),
+        },
+        "selected_tools": list(env_identity.get("selected_tools") or selected_tools),
+        "analysis_settings": env_identity.get("analysis_settings") or {},
+        "post_script_sha256": post_script_sha256,
+        "ghidra_analysis_metadata": ghidra_metadata,
+        "decompiled_functions": decompiled_functions,
+        "pseudocode_extracted": pseudocode_extracted,
+        "provenance": pseudocode_provenance,
+        "pseudocode_provenance": pseudocode_provenance,
+    }
+
+    if cache_ok and sha256:
+        try:
+            cache_root.mkdir(parents=True, exist_ok=True)
+            tmp_file = cache_file.with_name(f".{cache_file.name}.tmp")
+            tmp_file.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+            tmp_file.replace(cache_file)
+        except OSError as exc:
+            payload["cache_write_error"] = type(exc).__name__
+    return payload
 
 def inspect_static(
     binary: str | Path,

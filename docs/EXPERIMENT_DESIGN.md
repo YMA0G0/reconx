@@ -424,3 +424,48 @@ for multi-agent coordination research:
   parity, per-agent cap checks) from **Empirical Observations**, labeling `mock`
   runs as `NON-EXPERIMENTAL` and real LLM runs as `EXPERIMENTAL (real LLM
   backend)` (with small-sample caveats when `targets < 3` or `reps < 3`).
+* **Resumable 5-condition benchmark (`benchmark`) & `--deep-re` (Phase 6):**
+  `run_full_benchmark` / `python -m reconx benchmark` compares `arm_a`, `arm_b`,
+  `arm_c`, `arm_d_without_ctap`, and `arm_d_with_ctap` under identical seeds,
+  byte-disjoint splits, and matched budgets, with `--resume`, optional
+  `--deep-re` Round-0 pre-analysis, and `verify_benchmark_suite` validation.
+  A canonical SHA-256 `recon-benchmark-config-v1` `config_fingerprint` covers
+  backend/model (secrets excluded), budgets incl. `AgentBudgetPolicy`, agent
+  mode, deep-RE tool identity/settings, targets/reps, actual split hashes,
+  seeds + rep schedule, and conditions. `benchmark_manifest.json`, report,
+  per-condition `experiment_config.json`, per-cell `cell_meta.json`, and
+  Markdown retain `config_fingerprint`; `config_components`, `condition`,
+  `target`, `rep`, `run_id`, and validity checks are applied. `--resume`
+  accepts only identical valid fingerprinted cells; changed, stale, missing,
+  legacy, malformed, or inconsistent configuration rejects before skipping or
+  overwriting results (CLI exit `2`).
+* **Phase 6 exploratory results (unchanged; not remediation evidence):**
+  `D+CTAP vs. D-noCTAP -5.5 pp`; `binint +4 pp`; `pktdec -0.5 pp`;
+  `cksum -20 pp`. These observations are exploratory, not confirmatory claims.
+* **Phase 6 `deep-re-cache-v2` + Ghidra provenance:** Cache key SHA-256 uses
+  six factors: `binary_sha256`, `rizin_version`, `ghidra_version`,
+  `selected_tools`, `analysis_settings`, `cache_schema_version`.
+  `analysis_settings` includes `deep_re`, timeouts incl.
+  `per_function_timeout_sec`, `max_functions`, `max_output_bytes`, `mem_mb`,
+  `post_script_sha256`; version changes,
+  selected-tool changes, script changes, or any setting change invalidate cache.
+  `unavailable` differs from `not_applicable`. Only `cache_ok`, exact-identity
+  entries are read; failed, incomplete, malformed, empty, partial, truncated,
+  timeout, or nonzero analyses are not successfully cached. Bounded Ghidra
+  `analyzeHeadless` + `ExportDecompiledFunctions.java` + `DecompInterface`
+  output must carry `ghidra_decomp_interface`, non-empty `functions_decompiled`,
+  and non-empty `c_code`; output byte limits are enforced. Genuine decompiled
+  C is separated from `ghidra_analysis_metadata`, diagnostics, and
+  `disasm_snippet_hints`; arbitrary stdout and `DECOMPILE_HINT` are not
+  pseudocode. Failure/timeout/`OSError`/missing/malformed output, invalid
+  provenance, `script_missing`, and output-limit handling are explicit.
+  paired `without_ctap` (`ctap_enabled=False`, zero cross-agent pool adoption)
+  vs `with_ctap` (`ctap_enabled=True`, shared pool adoption/reuse) runs under
+  identical 5-agent budgets, `agent_mode` (`"deterministic"` default or opt-in
+  `"llm"` bounded by `AgentBudgetPolicy`), and shared byte-disjoint splits.
+  `GeminiBackend` (`--backend gemini`) resolves keys strictly from
+  `GEMINI_API_KEY` or `.secrets/gemini_api_key.txt`. Its JSON/Markdown reports
+  strictly separate **Engineering Correctness** (`verify_artifacts`, ledger
+  parity, per-agent cap checks) from **Empirical Observations**, labeling `mock`
+  runs as `NON-EXPERIMENTAL` and real LLM runs as `EXPERIMENTAL (real LLM
+  backend)` (with small-sample caveats when `targets < 3` or `reps < 3`).
