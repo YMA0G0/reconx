@@ -1,0 +1,940 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=0.85in,headheight=14pt]{geometry}
+\usepackage{fontspec}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc,fit,backgrounds}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{amsmath,amssymb}
+\usepackage{listings}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage[colorlinks=true,linkcolor=NavyBlue,urlcolor=TealAccent,citecolor=NavyBlue]{hyperref}
+\usepackage[noabbrev,nameinlink]{cleveref}
+
+% --- Color Palette ---
+\definecolor{NavyBlue}{HTML}{0B1930}
+\definecolor{SlateDark}{HTML}{1E293B}
+\definecolor{SkyAccent}{HTML}{0284C7}
+\definecolor{TealAccent}{HTML}{0D9488}
+\definecolor{AmberAccent}{HTML}{D97706}
+\definecolor{RoseAccent}{HTML}{E11D48}
+\definecolor{LightBg}{HTML}{F8FAFC}
+\definecolor{BorderGray}{HTML}{CBD5E1}
+\definecolor{CodeBg}{HTML}{F1F5F9}
+
+% --- Status Badges ---
+\newcommand{\badge}[2]{\texttt{\textbf{[#1]}}#2}
+\newcommand{\IMPL}{\textcolor{TealAccent}{\texttt{\textbf{[IMPLEMENTED]}}}}
+\newcommand{\VER}{\textcolor{SkyAccent}{\texttt{\textbf{[VERIFIED]}}}}
+\newcommand{\EXP}{\textcolor{AmberAccent}{\texttt{\textbf{[EXPERIMENTALLY OBSERVED]}}}}
+\newcommand{\INF}{\textcolor{SlateDark}{\texttt{\textbf{[INFERENCE]}}}}
+\newcommand{\PLAN}{\textcolor{RoseAccent}{\texttt{\textbf{[PLANNED]}}}}
+\newcommand{\NVAL}{\textcolor{RoseAccent}{\texttt{\textbf{[NOT VALIDATED]}}}}
+
+% --- Listings Style ---
+\lstset{
+  backgroundcolor=\color{CodeBg},
+  basicstyle=\ttfamily\footnotesize\color{SlateDark},
+  frame=single,
+  rulecolor=\color{BorderGray},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false
+}
+
+% --- Header & Footer ---
+\sloppy
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{SlateDark}\textbf{ReconX 3D Arena} --- Technical Report}
+\fancyhead[R]{\small\color{SlateDark}\nouppercase{\leftmark}}
+\fancyfoot[C]{\small\color{SlateDark}Page \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
+
+% --- TikZ Styles ---
+\tikzset{
+  sysbox/.style={draw=#1,fill=LightBg,rounded corners=4pt,line width=0.9pt,inner sep=6pt,align=center,font=\small\color{NavyBlue}},
+  sysarr/.style={-{Stealth[length=2.2mm]},thick,color=#1},
+  state/.style={draw=#1,fill=LightBg,rounded corners=6pt,line width=1pt,minimum width=2.8cm,minimum height=0.9cm,align=center,font=\small\color{NavyBlue}},
+  lifeline/.style={draw=BorderGray,dashed,thick},
+  seqmsg/.style={-{Stealth[length=2mm]},thick,color=#1}
+}
+
+\begin{document}
+
+% ============================================================================
+% PAGE 1 — COVER PAGE (Exact Required Structure)
+% ============================================================================
+\thispagestyle{empty}
+\begin{center}
+  {\Large\bfseries\color{NavyBlue} Computers and Artificial Intelligence in Ain Shams University}\\[0.6em]
+  {\large\color{SlateDark} [Course Name]}\\[1.2em]
+  {\LARGE\bfseries\color{NavyBlue} ReconX 3D Arena: Multi-Agent Counterexample-Guided\\Binary Reconstruction \& Simulation}\\[0.8em]
+  {\large\color{SlateDark} Submitted to: \textbf{Prof.\ Amr Ahmed Hassanein}}\\[1.0em]
+
+  \fbox{\parbox{0.82\textwidth}{\centering
+    \includegraphics[width=0.79\textwidth,height=5.8cm,keepaspectratio]{../../desktop-3d/docs/visual-upgrade/after-upgrade.png}
+  }}\\[0.35em]
+  {\footnotesize\color{SlateDark}\textit{Genuine application screenshot: ReconX 3D Arena robotics laboratory showing Master, Coder (PC-1), Oracle (PC-2), Tester (PC-3), and CHARGER (\texttt{desktop-3d/docs/visual-upgrade/after-upgrade.png}).}}\\[1.0em]
+
+  {\normalsize\bfseries\color{NavyBlue} Team Members}\\[0.4em]
+  \renewcommand{\arraystretch}{1.18}
+  \begin{tabular}{@{}cll@{}}
+    \toprule
+    \textbf{\#} & \textbf{Student Name} & \textbf{Student ID} \\
+    \midrule
+    1  & Youssef Magdy Anwr        & 4241091 \\
+    2  & Mohammed Mahmoud Saleh    & 4241115 \\
+    3  & Abdalrhman Ahmed Mostafa  & 4241088 \\
+    4  & Ahmed Omar Mustafa        & 4241379 \\
+    5  & Alaa Khaled Khattab       & 4241561 \\
+    6  & Amr Khaled Mohamed        & 4241140 \\
+    7  & Belal Abdelaal Abdelhady  & 4241376 \\
+    8  & Mohammed Hazem Bkr        & 4241086 \\
+    9  & Noorhan Yasser Refaat     & 4241539 \\
+    10 & Tasbeeh Tarek Medhat      & 4241554 \\
+    11 & \rule{4.8cm}{0.4pt}       & \rule{2.2cm}{0.4pt} \\
+    12 & \rule{4.8cm}{0.4pt}       & \rule{2.2cm}{0.4pt} \\
+    \bottomrule
+  \end{tabular}
+
+  \vfill
+  {\small\bfseries\color{NavyBlue} GitHub Repository:}\\
+  {\small\url{https://github.com/YMA0G0/reconx}}
+\end{center}
+\clearpage
+
+% ============================================================================
+% TABLE OF CONTENTS (Starts Page 2)
+% ============================================================================
+\tableofcontents
+\clearpage
+
+% ============================================================================
+% SECTION 1: Executive Summary and Project Objectives
+% ============================================================================
+\section{Executive Summary and Project Objectives}
+\label{sec:exec}
+
+\textbf{ReconX 3D Arena} is an integrated software engineering and experimental research platform that combines a counterexample-guided binary behavioral reconstruction engine (\texttt{src/reconx/}) with a local HTTP/SSE orchestration layer (\texttt{reconx\_arena/}) and an interactive Electron + React + Three.js 3D desktop visualization environment (\texttt{desktop-3d/}). \IMPL{} \VER{}
+
+\subsection{Relationship Between ReconX and the 3D Arena}
+It is essential to distinguish the \textbf{behavioral reconstruction engine} from its \textbf{visualization environment}:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Core Engine (\texttt{src/reconx/}):} Executes the experimental arms (Arms A, B, C, and D), invokes LLM backends (\texttt{PiBackend} or \texttt{MockBackend}), compiles candidate C11 programs via \texttt{gcc}/\texttt{clang}, runs differential tests against stripped reference binaries (\texttt{TargetOracle}), and persists provenance in \texttt{ledger.sqlite}. \IMPL{}
+  \item \textbf{Arena Transport \& Control (\texttt{reconx\_arena/}):} Exposes a standard-library HTTP/1.1 + Server-Sent Events (SSE) API over \texttt{RunManager}, projects raw execution events into FIPA-ACL-inspired messages (\texttt{acl\_projection.py}), and provides an optional grid-world simulation module (\texttt{reconx\_arena/simulation/}). \IMPL{}
+  \item \textbf{Desktop 3D Arena (\texttt{desktop-3d/}):} Renders a 3D robotics laboratory in Three.js/React Three Fiber where four visual agent roles (\textit{Master}, \textit{Coder}, \textit{Oracle}, \textit{Tester}) animate real-time or replayed run events, display FIPA-ACL logs, and run a visual-only cooperative battery/charger simulation. \IMPL{}
+\end{itemize}
+
+\subsection{Why Closed-Source Behavioral Reconstruction Is Difficult}
+Reconstructing the exact input/output behavior of a closed-source, stripped binary poses four compounding challenges:
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Loss of Source Abstractions:} Compiler optimization and symbol stripping (\texttt{strip}) remove variable names, struct layouts, type signatures, and high-level comments.
+  \item \textbf{Path-Dependent Semantics:} Purely static disassembly or decompilation struggles to recover runtime invariants, edge-case error handling, and arithmetic overflow semantics without executing the binary.
+  \item \textbf{Sparse Black-Box Coverage:} Pure black-box I/O sampling often misses magic-byte checks, protocol framing, or rare branch conditions unless guided by targeted counterexamples or static clues.
+  \item \textbf{LLM Hallucination Without Grounding:} Unverified LLM code synthesis frequently produces plausible-looking C code that fails to compile or diverges on boundary inputs.
+\end{enumerate}
+
+\subsection{Core Objectives and Contributions}
+ReconX 3D Arena addresses these challenges through:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Strict Non-Leakage Oracle Harness:} Reference C sources in \texttt{targets/*.c} are compiled and stripped into \texttt{build/bin/*} and are never exposed to any model prompt. \IMPL{} \VER{}
+  \item \textbf{Controlled Experimental Arms:} Isolates black-box counterexample refinement (Arm B) from spec-analyst distillation (Arm C) and tool-assisted deep reverse engineering + deterministic CTAP planning (Arm D). \IMPL{}
+  \item \textbf{Auditable Telemetry \& Replay:} Every run emits sequenced JSONL events (\texttt{events.jsonl}), FIPA-ACL projections, and candidate source artifacts inspectable live or offline. \IMPL{}
+\end{itemize}
+
+% ============================================================================
+% SECTION 2: Problem Formulation and Theoretical Foundation
+% ============================================================================
+\section{Problem Formulation and Theoretical Foundation}
+\label{sec:theory}
+
+\subsection{Formalizing Behavioral Reconstruction}
+Let $P : \mathcal{X} \to \mathcal{Y}$ denote the ground-truth behavioral semantics of a stripped reference binary $B_P$ over an input domain $\mathcal{X}$ (comprising \texttt{stdin} byte streams and \texttt{argv} arguments), where each observation $y \in \mathcal{Y}$ captures $(\text{stdout}, \text{stderr}, \text{exit\_code}, \text{status})$ under fixed resource bounds. \IMPL{}
+
+The reconstruction objective is to synthesize a standalone C11 source program $S_{\hat{P}}$ that compiles cleanly into a candidate binary $\hat{P}$ minimizing behavioral divergence over a held-out evaluation distribution $\mathcal{D}_{\text{held}} \subset \mathcal{X}$:
+\begin{equation}
+  \text{Agreement}(\hat{P}, P; \mathcal{D}_{\text{held}}) = \frac{1}{|\mathcal{D}_{\text{held}}|} \sum_{x \in \mathcal{D}_{\text{held}}} \mathbb{I}\!\left[\text{Obs}(\hat{P}, x) = \text{Obs}(P, x)\right]
+\end{equation}
+where $\text{Obs}(\cdot, x)$ executes the binary in the sandboxed runtime (\texttt{timeout=2s}, \texttt{mem=512MB}, \texttt{out\_cap=1MB}) implemented in \texttt{src/reconx/observe.py}. \IMPL{}
+
+\subsection{Counterexample-Guided Inductive Synthesis (CEGIS) Analogy}
+ReconX implements an empirical, differential-testing analogue of Counterexample-Guided Inductive Synthesis (CEGIS):
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Initial Observation:} The Reference Oracle evaluates $P$ on $N_{\text{init}}$ initial inputs $\mathcal{X}_{\text{init}} \subset \mathcal{X}$ (e.g., $N_{\text{init}} = 20$).
+  \item \textbf{Hypothesis Synthesis (Round 0):} The Implementer LLM proposes an initial C11 program $S_{\hat{P}}^{(0)}$ conditioned on $\{(x, \text{Obs}(P, x))\}_{x \in \mathcal{X}_{\text{init}}}$ (plus static RE evidence in Arm D).
+  \item \textbf{Differential Verification:} The Differential Tester (\texttt{src/reconx/diff.py::diff\_test}) compares $\text{Obs}(\hat{P}^{(r)}, x)$ against $\text{Obs}(P, x)$ across $N_{\text{ref}}$ refinement inputs $\mathcal{X}_{\text{ref}}$ (e.g., $N_{\text{ref}} = 100$).
+  \item \textbf{Counterexample Disclosure:} Up to $k$ failing inputs (e.g., \texttt{counterexamples\_per\_round=3}) are selected and disclosed to the next round to produce $S_{\hat{P}}^{(r+1)}$.
+\end{enumerate}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[node distance=0.8cm and 1.2cm]
+    \node[sysbox=AmberAccent] (init) {\textbf{Initial Inputs} $\mathcal{X}_{\text{init}}$\\($N=20$)};
+    \node[sysbox=TealAccent,right=of init] (impl) {\textbf{Implementer LLM}\\Synthesizes $S_{\hat{P}}^{(r)}$};
+    \node[sysbox=SkyAccent,right=of impl] (comp) {\textbf{Sandbox Compiler}\\\texttt{gcc -O1 -std=c11}};
+    \node[sysbox=AmberAccent,below=1.0cm of comp] (diff) {\textbf{Differential Tester}\\\texttt{diff\_test} on $\mathcal{X}_{\text{ref}}$};
+    \node[sysbox=NavyBlue,left=of diff] (ora) {\textbf{Reference Oracle}\\$P$ (\texttt{build/bin/*})};
+    \node[sysbox=TealAccent,left=of ora] (held) {\textbf{Held-Out Eval}\\$\mathcal{X}_{\text{held}}$ ($N=200$)};
+
+    \draw[sysarr=SkyAccent] (init) -- (impl);
+    \draw[sysarr=SkyAccent] (impl) -- (comp);
+    \draw[sysarr=SkyAccent] (comp) -- (diff);
+    \draw[sysarr=AmberAccent] (ora) -- (diff);
+    \draw[sysarr=TealAccent] (diff) -- node[above,font=\scriptsize]{0 mismatches / max rounds} (held);
+    \draw[sysarr=RoseAccent] (diff.north west) -- node[above,sloped,font=\scriptsize]{disclose $k$ counterexamples} (impl.south east);
+  \end{tikzpicture}
+  \caption{Differential testing and counterexample-guided refinement loop in ReconX. \IMPL{}}
+  \label{fig:cegis}
+\end{figure}
+
+\subsection{Finite Agreement vs.\ Formal Equivalence}
+A $100\%$ agreement score on $|\mathcal{D}_{\text{held}}| = 200$ finite test cases establishes \textbf{empirical behavioral agreement on $\mathcal{D}_{\text{held}}$}, \textbf{not} formal mathematical equivalence ($\forall x \in \mathcal{X}, \hat{P}(x) = P(x)$). ReconX performs no symbolic execution, SMT equivalence checking, or formal proof of total equivalence. \VER{}
+
+This epistemology is enforced directly in the SQLite Evidence Ledger (\texttt{src/reconx/ledger.py:3-15}):
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Epistemic Claim Statuses:} Claims may only hold status \texttt{Unknown}, \texttt{Supported}, or \texttt{Refuted}; the status \texttt{"Proved"} is explicitly rejected by database \texttt{CHECK} constraints. \IMPL{}
+  \item \textbf{Traceable Evidence:} A claim cannot transition to \texttt{Supported} without $\ge 1$ traceable supporting observation and $0$ contradicting observations; \texttt{Refuted} requires $\ge 1$ concrete contradicting observation. \IMPL{}
+  \item \textbf{Immutability:} Counterexamples are append/update-only with immutable oracle/candidate payloads, and every claim status transition appends an audit row to \texttt{claim\_revisions}. \IMPL{}
+\end{itemize}
+
+% ============================================================================
+% SECTION 3: Complete System Architecture
+% ============================================================================
+\section{Complete System Architecture}
+\label{sec:architecture}
+
+ReconX 3D Arena is organized into three decoupled layers: (1) the Desktop Layer (\texttt{desktop-3d/}), (2) the Arena Transport \& Run-Management Layer (\texttt{reconx\_arena/}), and (3) the Core Reconstruction Engine (\texttt{src/reconx/}). \IMPL{}
+
+\subsection{Desktop Layer (\texttt{desktop-3d/})}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Electron Main \& Preload (\texttt{desktop-3d/electron/main.ts}, \texttt{preload.ts}):} Manages the Chromium \texttt{BrowserWindow}, discovers or spawns the Python backend on \texttt{127.0.0.1} (default port \texttt{8765}), binds a secure \texttt{contextBridge} (\texttt{window.reconxDesktop}), and enforces \texttt{contextIsolation: true}, \texttt{nodeIntegration: false}, and \texttt{sandbox: true}. \IMPL{}
+  \item \textbf{React + Three.js Frontend (\texttt{desktop-3d/src/}):} Uses React 18, TypeScript, Vite 6, \texttt{three}, \texttt{@react-three/fiber}, and \texttt{@react-three/drei} to render the 3D laboratory (\texttt{ArenaScene.tsx}, \texttt{RoverBot.tsx}, \texttt{ChargingStation.tsx}, \texttt{CommandDeck.tsx}, \texttt{Workstation.tsx}). \IMPL{}
+  \item \textbf{State Management (\texttt{useArenaStore.ts}):} Uses a deterministic \texttt{useReducer} state machine consuming live SSE events or offline \texttt{events.jsonl} journals. \IMPL{}
+\end{itemize}
+
+\subsection{Backend \& Core Engine Layers (\texttt{reconx\_arena/} and \texttt{src/reconx/})}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{HTTP/SSE Server (\texttt{reconx\_arena/api.py}):} Built purely on Python's standard-library \texttt{ThreadingHTTPServer} with zero external web-framework dependencies. \IMPL{}
+  \item \textbf{Run Manager \& Adapter (\texttt{run\_manager.py}, \texttt{adapter.py}):} Queues runs, enforces \texttt{client\_request\_id} idempotency, spawns worker threads, and bridges to \texttt{src/reconx/} execution. \IMPL{}
+  \item \textbf{Core Engine (\texttt{src/reconx/}):} Implements \texttt{arms.py}, \texttt{runner.py}, \texttt{targets.py}, \texttt{candidate.py}, \texttt{observe.py}, \texttt{diff.py}, \texttt{prompts.py}, \texttt{backend.py}, \texttt{pi\_backend.py}, \texttt{tool\_agents.py}, \texttt{agent\_runtime.py}, and \texttt{ledger.py}. \IMPL{}
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[node distance=0.6cm and 0.8cm]
+    \node[sysbox=SkyAccent,minimum width=3.2cm] (ui) {\textbf{React + R3F Renderer}\\3D Lab, ACL Log, Modals};
+    \node[sysbox=NavyBlue,right=of ui,minimum width=3.2cm] (elec) {\textbf{Electron Main/Preload}\\\texttt{contextBridge}, Process Mgr};
+    \node[sysbox=TealAccent,below=0.8cm of elec,minimum width=3.2cm] (api) {\textbf{Arena HTTP/SSE API}\\\texttt{reconx\_arena/api.py}};
+    \node[sysbox=TealAccent,left=of api,minimum width=3.2cm] (rm) {\textbf{RunManager \& ACL}\\\texttt{run\_manager.py}, \texttt{acl\_projection.py}};
+    \node[sysbox=AmberAccent,below=0.8cm of rm,minimum width=3.2cm] (eng) {\textbf{ReconX Engine}\\\texttt{arms.py}, \texttt{runner.py}};
+    \node[sysbox=AmberAccent,right=of eng,minimum width=3.2cm] (llm) {\textbf{Model Backends}\\\texttt{PiBackend} / \texttt{MockBackend}};
+    \node[sysbox=RoseAccent,below=0.8cm of eng,minimum width=3.2cm] (ora) {\textbf{Oracle \& Diff Tester}\\\texttt{TargetOracle}, \texttt{diff\_test}};
+    \node[sysbox=NavyBlue,right=of ora,minimum width=3.2cm] (comp) {\textbf{Compiler \& Sandbox}\\\texttt{gcc -O1 -std=c11}, \texttt{observe.py}};
+
+    \draw[sysarr=SkyAccent] (ui) -- node[above,font=\tiny]{IPC} (elec);
+    \draw[sysarr=SkyAccent] (ui.south) -- node[left,font=\tiny]{REST + SSE} (rm.north west);
+    \draw[sysarr=TealAccent] (elec) -- node[right,font=\tiny]{spawn / health} (api);
+    \draw[sysarr=TealAccent] (api) -- (rm);
+    \draw[sysarr=AmberAccent] (rm) -- (eng);
+    \draw[sysarr=AmberAccent] (eng) -- (llm);
+    \draw[sysarr=RoseAccent] (eng) -- (ora);
+    \draw[sysarr=NavyBlue] (eng) -- (comp);
+  \end{tikzpicture}
+  \caption{End-to-end ReconX 3D Arena architecture across Desktop, Transport, and Core Engine boundaries. \IMPL{}}
+  \label{fig:arch}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[node distance=0.6cm and 1.1cm]
+    \node[sysbox=SkyAccent] (r3f) {\textbf{Renderer Process}\\(Sandboxed Chromium)};
+    \node[sysbox=NavyBlue,right=of r3f] (pre) {\textbf{Preload Script}\\\texttt{window.reconxDesktop}};
+    \node[sysbox=TealAccent,right=of pre] (main) {\textbf{Electron Main}\\Port Probe + \texttt{spawn}};
+    \node[sysbox=AmberAccent,below=0.75cm of main] (py) {\textbf{Python Backend}\\\texttt{python -m reconx\_arena serve}};
+    \node[sysbox=TealAccent,left=of py] (fs) {\textbf{User Data Dirs}\\\texttt{runs/}, \texttt{arena\_runs/}, \texttt{logs/}};
+
+    \draw[sysarr=SkyAccent] (r3f) -- (pre);
+    \draw[sysarr=NavyBlue] (pre) -- node[above,font=\tiny]{\texttt{ipcRenderer.invoke}} (main);
+    \draw[sysarr=TealAccent] (main) -- node[right,font=\tiny]{health poll (250ms)} (py);
+    \draw[sysarr=AmberAccent] (py) -- (fs);
+    \draw[sysarr=SkyAccent] (r3f.south) |- node[below,pos=0.75,font=\tiny]{HTTP / SSE (\texttt{127.0.0.1:port})} (py.west);
+  \end{tikzpicture}
+  \caption{Desktop/backend integration and process-isolation boundary. \IMPL{}}
+  \label{fig:desktop-backend}
+\end{figure}
+
+% ============================================================================
+% SECTION 4: Multi-Agent Roles and Responsibilities
+% ============================================================================
+\section{Multi-Agent Roles and Responsibilities}
+\label{sec:roles}
+
+A critical architectural distinction exists between the \textbf{four visual 3D Arena roles} (\texttt{ARENA\_4\_ROSTER} in \texttt{desktop-3d/src/types/arena.ts}) and the \textbf{five backend ACL projection participants} (\texttt{PARTICIPANTS} in \texttt{reconx\_arena/acl\_projection.py}) plus the \textbf{underlying LLM/deterministic components} in \texttt{src/reconx/}. \VER{}
+
+Specifically, in the backend ACL projection, \texttt{differential\_tester} and \texttt{compiler\_runtime} are separate participants, whereas in the 3D Arena UI they are mapped by \texttt{mapToArenaParticipantId()} onto the single \textbf{Tester (PC-3)} rover! Furthermore, only the \textbf{Implementer / Coder} (and \textbf{Analyst} in Arm C/D) are LLM-backed roles; \textbf{Master}, \textbf{Oracle}, and \textbf{Tester} are deterministic software components. \IMPL{} \VER{}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabularx}{\textwidth}{@{}llllX@{}}
+    \toprule
+    \textbf{3D Arena Role} & \textbf{Station} & \textbf{Backend ID(s)} & \textbf{LLM?} & \textbf{Primary Responsibility} \\
+    \midrule
+    \textbf{Master} & Command Console & \texttt{orchestrator} & No & Round coordination, evidence disclosure, final status \\
+    \textbf{Coder} & \texttt{PC-1} & \texttt{implementer} & Yes & C11 synthesis and counterexample repair \\
+    \textbf{Oracle} & \texttt{PC-2} & \texttt{oracle} & No & Reference binary execution (\texttt{TargetOracle}) \\
+    \textbf{Tester} & \texttt{PC-3} & \texttt{differential\_tester}, \texttt{compiler\_runtime} & No & \texttt{gcc} compilation, \texttt{diff\_test}, counterexamples \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Mapping between the 4 visual 3D Arena roles and underlying backend participants. \IMPL{}}
+  \label{tab:roles}
+\end{table}
+
+\subsection{Master — Command Console (\texttt{orchestrator})}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Responsibilities:} Controls round scheduling, task assignment, counterexample disclosure, and run-level terminal status.
+  \item \textbf{Inputs / Outputs:} Receives target config and diff results; emits \texttt{run.started}, \texttt{refinement.round.*}, \texttt{counterexample.disclosed}, and \texttt{run.finished}.
+  \item \textbf{Files \& Status:} \texttt{src/reconx/arms.py}, \texttt{runner.py}, \texttt{reconx\_arena/acl\_projection.py}, \texttt{desktop-3d/src/scene/CommandDeck.tsx}. \IMPL{} (Deterministic, always-on in 3D scene).
+\end{itemize}
+
+\subsection{Coder — PC-1 (\texttt{implementer})}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Responsibilities:} Generates and iteratively refines standalone C11 candidate source code.
+  \item \textbf{Inputs / Outputs:} Consumes initial oracle observations, disclosed counterexamples, compiler diagnostics, and (in Arm D) RE evidence; outputs candidate \texttt{.c} files.
+  \item \textbf{Files \& Status:} \texttt{src/reconx/prompts.py}, \texttt{backend.py}, \texttt{pi\_backend.py}, \texttt{desktop-3d/src/scene/RoverBot.tsx}. \IMPL{} (The primary LLM-backed role).
+\end{itemize}
+
+\subsection{Oracle — PC-2 (\texttt{oracle})}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Responsibilities:} Executes the compiled, stripped reference binary in \texttt{build/bin/*} to produce ground-truth I/O observations.
+  \item \textbf{Inputs / Outputs:} Accepts test payloads; outputs exact \texttt{stdout}, \texttt{stderr}, exit code, and status.
+  \item \textbf{Files \& Status:} \texttt{src/reconx/targets.py::TargetOracle}, \texttt{observe.py}. \IMPL{} (Deterministic process, never LLM-backed).
+\end{itemize}
+
+\subsection{Tester — PC-3 (\texttt{differential\_tester} + \texttt{compiler\_runtime})}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Responsibilities:} Compiles candidate C11 code with \texttt{gcc -O1 -std=c11}, executes differential comparison against Oracle, and reports counterexamples and evaluation scores.
+  \item \textbf{Inputs / Outputs:} Consumes candidate source and Oracle observations; outputs compile status, pass counts, and minimized counterexamples.
+  \item \textbf{Files \& Status:} \texttt{src/reconx/candidate.py}, \texttt{diff.py}, \texttt{desktop-3d/src/types/arena.ts::mapToArenaParticipantId}. \IMPL{} (Deterministic toolchain/process).
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[node distance=1.0cm and 1.8cm]
+    \node[sysbox=NavyBlue,minimum width=3.2cm] (master) {\textbf{Master (Console)}\\\texttt{orchestrator} (No LLM)};
+    \node[sysbox=SkyAccent,below left=1.0cm and 1.6cm of master,minimum width=3.0cm] (coder) {\textbf{Coder (PC-1)}\\\texttt{implementer} (LLM)};
+    \node[sysbox=TealAccent,below=1.1cm of master,minimum width=3.0cm] (oracle) {\textbf{Oracle (PC-2)}\\\texttt{oracle} (No LLM)};
+    \node[sysbox=AmberAccent,below right=1.0cm and 1.6cm of master,minimum width=3.0cm] (tester) {\textbf{Tester (PC-3)}\\\texttt{diff\_tester} + \texttt{compiler}};
+
+    \draw[sysarr=SkyAccent] (master) -- node[above,sloped,font=\tiny]{CFP / CE disclose} (coder);
+    \draw[sysarr=AmberAccent] (coder.north) to[bend left=18] node[above,sloped,font=\tiny]{C11 proposal} (master.west);
+    \draw[sysarr=TealAccent] (master) -- node[right,font=\tiny]{observations} (oracle);
+    \draw[sysarr=AmberAccent] (master) -- node[above,sloped,font=\tiny]{compile / diff} (tester);
+    \draw[sysarr=RoseAccent] (oracle) -- node[below,font=\tiny]{ground truth} (tester);
+  \end{tikzpicture}
+  \caption{Four-role interaction architecture in ReconX 3D Arena. \IMPL{}}
+  \label{fig:four-roles}
+\end{figure}
+
+\subsection{Underlying Core Engine Roles vs.\ 3D Arena Roles}
+While the 3D Arena presents four unified stations (\textit{Master}, \textit{Coder}, \textit{Oracle}, \textit{Tester}), the underlying core engine in \texttt{src/reconx/} distinguishes additional specialized roles depending on the active experimental arm:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Analyst (\texttt{recon-delta-v2} / \texttt{agt-analyst}):} Active only in Arms C and D (explicitly absent in Arm B); distills structural specifications (\texttt{ctx.effective\_spec}) from observations and static RE artifacts. \IMPL{}
+  \item \textbf{CTAP Sub-Agents (\texttt{agent\_runtime.py}):} In exploratory Arm D, five deterministic/LLM-bridged sub-agents (\texttt{agt-static}, \texttt{agt-probe}, \texttt{agt-analyst}, \texttt{agt-implement}, \texttt{agt-repair}) are orchestrated by an \texttt{ActionPool} and \texttt{Planner} ($0$ LLM calls). \IMPL{}
+\end{itemize}
+
+% ============================================================================
+% SECTION 5: Cooperative Single-Charger and Battery Management System
+% ============================================================================
+\section{Cooperative Single-Charger and Battery Management System}
+\label{sec:battery}
+
+Forensic inspection of \texttt{desktop-3d/src/state/useArenaStore.ts}, \texttt{App.tsx}, \texttt{RoverBot.tsx}, and \texttt{ChargingStation.tsx} reveals an important architectural boundary: \textbf{the cooperative single-charger and battery system is implemented exclusively in the React frontend reducer as a visual simulation} (\texttt{// Visual-only drain (-3\% per FIPA-ACL action, clamped at 10\%)}, \texttt{useArenaStore.ts:376}). It is \textbf{not} a physical or backend-enforced resource-management mechanism, and \textbf{battery state does not persist across application launches}. \IMPL{} \VER{}
+
+\subsection{Actual Battery and Charging Mechanics}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Eligible Workers:} Only the three worker rovers (\texttt{implementer}, \texttt{oracle}, \texttt{compiler\_tester}) participate in battery drain and charging; \texttt{orchestrator} (\textit{Master}) is always-on at the Command Console. \IMPL{}
+  \item \textbf{Drain Model (\texttt{applyEventTransition}):} Each time a worker emits a FIPA-ACL message during live or replayed execution (\texttt{emitEffects=true}), its battery decreases by $3\%$, clamped at a floor of $10\%$. \IMPL{}
+  \item \textbf{Single-Charger Arbitration (\texttt{TICK\_BATTERY}):} When \texttt{isArenaIdle} is \texttt{true} (no active run), \texttt{App.tsx} dispatches \texttt{TICK\_BATTERY} periodically. If a run becomes active (\texttt{!action.isArenaIdle}), \texttt{chargingAgentId} is immediately cleared to \texttt{null}. \IMPL{}
+  \item \textbf{Charging Rate \& Full Threshold:} The currently docked worker charges by $+1.25\%$ per tick up to $100\%$, at which point \texttt{chargingAgentId} resets to \texttt{null}. When idle and no worker is charging, the lowest-battery worker strictly below $98\%$ acquires the charger. \IMPL{}
+  \item \textbf{Cooperative $< 50\%$ Critical-Preemption:} If the currently charging worker has reached $\ge 50\%$ battery and another worker is strictly $< 50\%$, the charger preempts and switches to the lowest-battery critical worker (\texttt{useArenaStore.ts:530-538}). \IMPL{}
+  \item \textbf{Lack of Persistence:} \texttt{batteries} and \texttt{chargingAgentId} reside solely in React \texttt{useReducer} memory (\texttt{initialLiveState()}). They are preserved across \texttt{SELECT\_RUN} and timeline seeks within a session, but \textbf{reset on application restart} (no \texttt{localStorage} or backend persistence exists). \VER{}
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[node distance=1.1cm and 1.6cm]
+    \node[state=NavyBlue] (idle) {\textbf{Idle / Roaming}\\No agent charging};
+    \node[state=TealAccent,right=2.2cm of idle] (chg) {\textbf{Charging at CHARGER}\\\texttt{+1.25\% / tick}};
+    \node[state=AmberAccent,below=1.1cm of chg] (pre) {\textbf{Critical Preemption}\\Other worker $< 50\%$};
+    \node[state=RoseAccent,below=1.1cm of idle] (work) {\textbf{Active Run}\\ \texttt{-3\%} per ACL msg (min 10\%)};
+
+    \draw[sysarr=TealAccent] (idle) -- node[above,font=\scriptsize]{lowest $< 98\%$} (chg);
+    \draw[sysarr=NavyBlue] (chg.north west) to[bend right=24] node[above,font=\scriptsize]{battery $= 100\%$} (idle.north east);
+    \draw[sysarr=AmberAccent] (chg) -- node[left,font=\scriptsize]{cur $\ge 50\%$ \& other $< 50\%$} (pre);
+    \draw[sysarr=TealAccent] (pre.east) to[bend right=35] node[right,font=\scriptsize]{switch \texttt{chargingAgentId}} (chg.east);
+    \draw[sysarr=RoseAccent] (idle) -- node[left,font=\scriptsize]{\texttt{!isArenaIdle}} (work);
+    \draw[sysarr=RoseAccent] (chg.south west) -- node[above,sloped,font=\scriptsize]{run starts} (work.north east);
+    \draw[sysarr=SkyAccent] (work.north) to[bend right=20] node[right,font=\scriptsize]{run ends} (idle.south);
+  \end{tikzpicture}
+  \caption{Frontend visual-only cooperative single-charger state machine (\texttt{desktop-3d/src/state/useArenaStore.ts}). \IMPL{}}
+  \label{fig:battery-fsm}
+\end{figure}
+
+\subsection{Lack of Backend Coupling: Grid-World Simulation vs.\ 3D Battery}
+It is important not to confuse the frontend visual battery simulation with \texttt{reconx\_arena/simulation/}, which is a separate, deterministic 2D grid-world simulation package (\texttt{models.py}, \texttt{policy.py}, \texttt{environment.py}, \texttt{manager.py}, \texttt{runtime.py}) exposed under \texttt{/api/sim/runs}. In \texttt{policy.py}, \texttt{DeterministicBaselinePolicy} drives agents on a discrete $(x, y)$ grid with \texttt{move}, \texttt{interact}, \texttt{message}, \texttt{observe}, \texttt{wait}, and \texttt{idle} actions and 4-turn \texttt{request} $\to$ \texttt{inform} $\to$ \texttt{propose} $\to$ \texttt{accept} dialogues, using zero LLM calls. Neither \texttt{reconx\_arena/simulation/} nor \texttt{RunManager} manages rover battery percentages or charging ownership. \IMPL{} \VER{}
+
+% ============================================================================
+% SECTION 6: FIPA-ACL Messaging Visualization and Live Terminal
+% ============================================================================
+\section{FIPA-ACL Messaging Visualization and Live Terminal}
+\label{sec:fipa}
+
+ReconX 3D Arena projects real backend execution events into a structured FIPA-ACL-inspired schema (\texttt{ACL\_SCHEMA\_VERSION = "reconx-acl-v1"}) rather than claiming full FIPA-ACL standards compliance or fabricating agent dialogue. \IMPL{} \VER{}
+
+\subsection{Projection Architecture and Performative Mapping}
+In \texttt{reconx\_arena/acl\_projection.py}, \texttt{project\_events()} maps each of the 13 core \texttt{ReconxEventType} values to a deterministic \texttt{(sender, receiver, performative)} tuple using three base performatives: \texttt{inform}, \texttt{request}, and \texttt{failure}. A \texttt{reply\_to} field is populated \textit{only} when the source event carries an authentic \texttt{parent\_event\_id}. \IMPL{}
+
+In the frontend (\texttt{desktop-3d/src/state/aclMapper.ts}), \texttt{mapEventToRichAcl()} enriches these events for the 3D Arena UI and \texttt{LeftCommsPanel.tsx} (\texttt{fipa-acl.log} terminal) using 7 visual performatives: \texttt{cfp}, \texttt{request}, \texttt{propose}, \texttt{accept\_proposal}, \texttt{reject\_proposal}, \texttt{inform}, and \texttt{failure}. \IMPL{}
+
+\begin{lstlisting}[caption={Representative \texttt{reconx-acl-v1} message projected by \texttt{acl\_projection.py} (sensitive fields omitted).}]
+{
+  "schema_version": "reconx-acl-v1",
+  "message_id": "acl:arena-20261218-033534-pktdec-77ab72:000006",
+  "conversation_id": "arena-20261218-033534-pktdec-77ab72",
+  "source_event_seq": 6,
+  "source_event_type": "model.call.completed",
+  "round": 0,
+  "performative": "inform",
+  "sender": "implementer",
+  "receiver": "orchestrator",
+  "reply_to": "acl:arena-20261218-033534-pktdec-77ab72:000005",
+  "content": { "summary": "Implementer call 1 completed: ok=True, response_chars=1872" }
+}
+\end{lstlisting}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[scale=0.92, every node/.style={font=\scriptsize}]
+    \node[sysbox=NavyBlue] (m) {Master};
+    \node[sysbox=TealAccent,right=1.7cm of m] (o) {Oracle};
+    \node[sysbox=SkyAccent,right=1.7cm of o] (c) {Coder};
+    \node[sysbox=AmberAccent,right=1.7cm of c] (t) {Tester};
+
+    \draw[lifeline] (m.south) -- ++(0,-4.6);
+    \draw[lifeline] (o.south) -- ++(0,-4.6);
+    \draw[lifeline] (c.south) -- ++(0,-4.6);
+    \draw[lifeline] (t.south) -- ++(0,-4.6);
+
+    \draw[seqmsg=TealAccent] ($(m.south)+(0,-0.6)$) -- node[above]{\texttt{REQUEST} (\texttt{run.started})} ($(o.south)+(0,-0.6)$);
+    \draw[seqmsg=TealAccent] ($(o.south)+(0,-1.2)$) -- node[above]{\texttt{INFORM} (observations)} ($(m.south)+(0,-1.2)$);
+    \draw[seqmsg=SkyAccent] ($(m.south)+(0,-1.8)$) -- node[above]{\texttt{CFP} (\texttt{model.call.requested})} ($(c.south)+(0,-1.8)$);
+    \draw[seqmsg=AmberAccent] ($(c.south)+(0,-2.4)$) -- node[above]{\texttt{PROPOSE} (\texttt{candidate.saved})} ($(m.south)+(0,-2.4)$);
+    \draw[seqmsg=AmberAccent] ($(m.south)+(0,-3.0)$) -- node[above]{\texttt{REQUEST} (compile \& diff)} ($(t.south)+(0,-3.0)$);
+    \draw[seqmsg=RoseAccent] ($(t.south)+(0,-3.6)$) -- node[above]{\texttt{REJECT\_PROPOSAL} (counterexamples)} ($(m.south)+(0,-3.6)$);
+    \draw[seqmsg=TealAccent] ($(m.south)+(0,-4.2)$) -- node[above]{\texttt{ACCEPT\_PROPOSAL} (\texttt{run.finished})} ($(t.south)+(0,-4.2)$);
+  \end{tikzpicture}
+  \caption{Agent communication sequence projected into \texttt{fipa-acl.log} and 3D flying capsules. \IMPL{}}
+  \label{fig:seq}
+\end{figure}
+
+% ============================================================================
+% SECTION 7: REST API and SSE Event Streaming Architecture
+% ============================================================================
+\section{REST API and SSE Event Streaming Architecture}
+\label{sec:api}
+
+All endpoints are served by \texttt{ArenaHandler} in \texttt{reconx\_arena/api.py} bound to \texttt{127.0.0.1} (default port \texttt{8765}). CORS permits \texttt{null}, \texttt{file://}, localhost origins (\texttt{127.0.0.1}, \texttt{localhost}, \texttt{::1}), and explicit \texttt{RECONX\_ALLOWED\_ORIGINS}, allowing \texttt{GET, POST, OPTIONS} with headers \texttt{Content-Type, Last-Event-ID}. \IMPL{}
+
+\begin{table}[H]
+  \centering
+  \scriptsize
+  \begin{tabularx}{\textwidth}{@{}llX@{}}
+    \toprule
+    \textbf{Method} & \textbf{Endpoint} & \textbf{Purpose \& Contract} \\
+    \midrule
+    \texttt{GET} & \texttt{/api/health} & Service liveness (\texttt{service: "reconx-arena"}, \texttt{version}) \\
+    \texttt{GET} & \texttt{/api/capabilities} & Active config kind/model and \texttt{gcc}/\texttt{pi} toolchain availability \\
+    \texttt{GET} & \texttt{/api/targets} & List available C targets (\texttt{pktdec}, \texttt{binint}, \texttt{rld}, \texttt{cksum}, \texttt{kvparse}) \\
+    \texttt{GET} & \texttt{/api/participants} & Return the 5 backend ACL participants \\
+    \texttt{GET/POST} & \texttt{/api/runs} & List runs or create/queue a run (\texttt{target}, \texttt{backend\_mode}, \texttt{client\_request\_id}) \\
+    \texttt{GET} & \texttt{/api/runs/\{id\}} & Fetch run metadata and journal summary \\
+    \texttt{GET} & \texttt{/api/runs/\{id\}/events?after=N[\&stream=1]} & Fetch JSON events or open live SSE stream (\texttt{reconx-event}, \texttt{stream.end}) \\
+    \texttt{GET} & \texttt{/api/runs/\{id\}/acl?after=N} & Fetch filtered FIPA-ACL projections \\
+    \texttt{GET} & \texttt{/api/runs/\{id\}/artifacts} & List candidate \texttt{.c} files and counterexamples \\
+    \texttt{GET} & \texttt{/api/runs/\{id\}/candidates/\{name\}} & Read candidate C source for \texttt{OutputModal} \\
+    \texttt{GET} & \texttt{/api/runs/\{id\}/replay?index=N} & Deterministic timeline replay state \\
+    \texttt{POST} & \texttt{/api/runs/\{id\}/evaluate} & Trigger held-out evaluation for a completed run \\
+    \texttt{GET/POST} & \texttt{/api/sim/runs[/...]} & Optional grid-world simulation control (\texttt{start}, \texttt{pause}, \texttt{step}, \texttt{events}) \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Verified REST and SSE endpoints in \texttt{reconx\_arena/api.py}. \IMPL{}}
+  \label{tab:api}
+\end{table}
+
+\subsection{SSE Lifecycle, Reconnection, and Deduplication}
+When \texttt{stream=1} is supplied, \texttt{\_stream\_events()} checks both the \texttt{after} query parameter and the \texttt{Last-Event-ID} HTTP header (\texttt{after = max(after, int(Last-Event-ID))}), emits \texttt{id: <seq>} and \texttt{event: reconx-event}, sends \texttt{: keepalive} every $15\,\text{s}$, and closes cleanly with \texttt{event: stream.end} once \texttt{run.finished} and terminal status are observed. On the client, \texttt{desktop-3d/src/api/sseClient.ts} tracks \texttt{highestSeenSeq}, drops duplicate sequence numbers (\texttt{parsed.seq <= highestSeenSeq}), and reconnects with exponential backoff capped at $4000\,\text{ms}$. \IMPL{}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[node distance=0.7cm and 1.1cm]
+    \node[sysbox=SkyAccent] (fe) {\textbf{sseClient.ts}\\Tracks \texttt{highestSeenSeq}};
+    \node[sysbox=TealAccent,right=of fe] (api) {\textbf{ArenaHandler}\\\texttt{\_stream\_events(after)}};
+    \node[sysbox=AmberAccent,right=of api] (rm) {\textbf{RunManager}\\Reads \texttt{events.jsonl}};
+
+    \draw[sysarr=SkyAccent] (fe) -- node[above,font=\tiny]{\texttt{GET .../events?after=N\&stream=1}} (api);
+    \draw[sysarr=TealAccent] (api) -- node[above,font=\tiny]{poll 0.2s} (rm);
+    \draw[sysarr=AmberAccent] (rm.south) |- ([yshift=-0.3cm]api.south) -| node[below,pos=0.25,font=\tiny]{\texttt{event: reconx-event} + \texttt{stream.end}} (fe.south);
+  \end{tikzpicture}
+  \caption{REST + SSE event streaming and deduplication flow. \IMPL{}}
+  \label{fig:sse}
+\end{figure}
+
+% ============================================================================
+% SECTION 8: Run Lifecycle and Evaluation Pipeline
+% ============================================================================
+\section{Run Lifecycle and Evaluation Pipeline}
+\label{sec:lifecycle}
+
+A run progresses through a strict lifecycle managed by \texttt{RunManager} and projected into the Desktop 3D Arena UI:
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Launch \& Validation:} \texttt{POST /api/runs} validates \texttt{target} and \texttt{backend\_mode} (\texttt{mock} or \texttt{real}), returning \texttt{400 launch\_rejected} if \texttt{real} is requested without a configured non-mock backend. \IMPL{} \VER{}
+  \item \textbf{Execution \& Streaming:} \texttt{queued} $\to$ \texttt{running}. Initial Oracle observations, LLM calls, \texttt{gcc} compilation, differential testing, and counterexample disclosures stream over SSE. \IMPL{}
+  \item \textbf{Completion (\texttt{RUN COMPLETE}):} When \texttt{run.finished} arrives, \texttt{RunSummaryCard} displays \texttt{RUN COMPLETE} alongside compilation status, rounds used, and counterexample counts. \IMPL{}
+  \item \textbf{Held-Out Evaluation:} Clicking \textit{Evaluate} invokes \texttt{POST /api/runs/\{id\}/evaluate}, running the final candidate against the held-out suite and reporting exact match counts and pass rate. \IMPL{}
+  \item \textbf{Output Modal (\textit{View Code}):} Clicking \textit{View Code} opens \texttt{OutputModal.tsx}, which fetches \texttt{GET /api/runs/\{id\}/candidates/\{name\}} to display the reconstructed C11 source, compiler diagnostics, and raw JSON. \IMPL{}
+\end{enumerate}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[node distance=0.6cm and 0.9cm]
+    \node[state=NavyBlue] (q) {\texttt{queued}};
+    \node[state=SkyAccent,right=of q] (r) {\texttt{running}};
+    \node[state=TealAccent,right=of r] (c) {\texttt{completed}};
+    \node[state=RoseAccent,below=0.8cm of r] (f) {\texttt{failed} / \texttt{interrupted}};
+    \node[state=AmberAccent,right=of c] (e) {\texttt{evaluated}\\\texttt{POST /evaluate}};
+
+    \draw[sysarr=SkyAccent] (q) -- (r);
+    \draw[sysarr=TealAccent] (r) -- node[above,font=\tiny]{\texttt{run.finished}} (c);
+    \draw[sysarr=RoseAccent] (r) -- (f);
+    \draw[sysarr=AmberAccent] (c) -- (e);
+  \end{tikzpicture}
+  \caption{Run lifecycle state machine from creation to held-out evaluation. \IMPL{}}
+  \label{fig:lifecycle}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth,height=4.8cm,keepaspectratio]{../../desktop-3d/docs/screenshots/e2e-evaluated.png}
+    \caption*{\footnotesize (a) \texttt{RunSummaryCard} (\texttt{RUN COMPLETE}), \texttt{fipa-acl.log}, and \texttt{ACL (38)} after evaluation.}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth,height=4.8cm,keepaspectratio]{../../desktop-3d/docs/screenshots/e2e-output-modal.png}
+    \caption*{\footnotesize (b) \texttt{OutputModal} (\textit{View Code}) displaying reconstructed C11 source and diagnostics.}
+  \end{minipage}
+  \caption{Genuine Desktop 3D Arena E2E verification screenshots (\texttt{Mock (safe)}). \VER{}}
+  \label{fig:e2e-ui}
+\end{figure}
+
+% ============================================================================
+% SECTION 9: Reverse Engineering and ReconX Core Engine
+% ============================================================================
+\section{Reverse Engineering and ReconX Core Engine}
+\label{sec:re}
+
+The core engine in \texttt{src/reconx/arms.py} cleanly separates experimental conditions so that reverse-engineering evidence and multi-agent planning are never conflated with black-box baseline performance. \IMPL{}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabularx}{\textwidth}{@{}llX@{}}
+    \toprule
+    \textbf{Dimension} & \textbf{Arm B (Black-Box Baseline)} & \textbf{Arm D (Exploratory + Deep RE)} \\
+    \midrule
+    \textbf{Analyst Role} & Explicitly absent & Active (\texttt{agt-analyst}) \\
+    \textbf{Deep RE Pre-Analysis} & Disabled (\texttt{deep\_re=False}) & Enabled (\texttt{run\_deep\_re\_preanalysis}) \\
+    \textbf{RE Tools Executed} & None (I/O traces only) & \texttt{objdump} + \texttt{extract\_strings()} (fallback mode) \\
+    \textbf{Agent Runtime} & Direct Implementer loop & \texttt{agent\_runtime.py} + \texttt{ActionPool} + 0-LLM \texttt{Planner} \\
+    \textbf{Dynamic Probing} & Initial + refinement Oracle runs & \texttt{dynamic\_probe} + \texttt{diff\_analyzer} tool agents \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Structural comparison between Arm B and Arm D in \texttt{src/reconx/}. \IMPL{}}
+  \label{tab:arm-bd}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[node distance=0.55cm and 0.9cm]
+    \node[sysbox=SkyAccent] (b1) {\textbf{Arm B:} Oracle I/O ($\mathcal{X}_{\text{init}}$)};
+    \node[sysbox=SkyAccent,right=of b1] (b2) {Implementer LLM};
+    \node[sysbox=SkyAccent,right=of b2] (b3) {\texttt{gcc} + \texttt{diff\_test}};
+    \draw[sysarr=SkyAccent] (b1) -- (b2);
+    \draw[sysarr=SkyAccent] (b2) -- (b3);
+
+    \node[sysbox=TealAccent,below=0.8cm of b1] (d1) {\textbf{Arm D:} \texttt{objdump} + \texttt{strings}};
+    \node[sysbox=TealAccent,right=of d1] (d2) {Analyst + Implementer};
+    \node[sysbox=TealAccent,right=of d2] (d3) {\texttt{gcc} + \texttt{diff\_analyzer}};
+    \draw[sysarr=TealAccent] (d1) -- (d2);
+    \draw[sysarr=TealAccent] (d2) -- (d3);
+  \end{tikzpicture}
+  \caption{Arm B black-box workflow vs.\ Arm D tool-assisted workflow. \IMPL{}}
+  \label{fig:armbd-flow}
+\end{figure}
+
+\subsection{Deep RE Pre-Analysis and Deterministic Tool Agents}
+When \texttt{deep\_re=True} is enabled in Arm D, \texttt{run\_deep\_re\_preanalysis()} inspects the stripped target binary prior to Round 0 synthesis. On \texttt{pktdec}, because neither \texttt{ghidra\_headless} nor \texttt{rizin}/\texttt{r2} was installed on the experiment host, pre-analysis executed in \texttt{status: "fallback\_only"} mode using \texttt{objdump}, extracting structural summaries (\texttt{ELF x86\_64}, $11$ functions, $329$ instructions, $54$ branches, $19$ calls, $25$ compares). \EXP{} \VER{}
+
+During execution, \texttt{src/reconx/tool\_agents.py} provides deterministic tool wrappers invoked without LLM calls:
+\begin{itemize}[leftmargin=1.5em]
+  \item \texttt{static\_inspector}: Executes \texttt{objdump -f} and bounded \texttt{extract\_strings()} with redaction. \IMPL{}
+  \item \texttt{dynamic\_probe}: Runs bounded black-box \texttt{TargetOracle} probes ($141$ total oracle executions during the documented \texttt{pktdec} run). \EXP{}
+  \item \texttt{diff\_analyzer}: Runs differential testing over $100$ refinement inputs ($42$ counterexamples recorded in \texttt{pktdec}). \EXP{}
+  \item \textbf{CTAP Runtime (\texttt{agent\_runtime.py}):} Defines five sub-agent roles (\texttt{agt-static}, \texttt{agt-probe}, \texttt{agt-analyst}, \texttt{agt-implement}, \texttt{agt-repair}) coordinated by an \texttt{ActionPool} and deterministic \texttt{Planner} ($0$ LLM calls). Note that in the documented \texttt{pktdec} run, \texttt{ctap\_enabled=False} and \texttt{agent\_mode="deterministic"} were used. \IMPL{} \EXP{}
+\end{itemize}
+
+% ============================================================================
+% SECTION 10: Experimental Evaluation and Results
+% ============================================================================
+\section{Experimental Evaluation and Results}
+\label{sec:results}
+
+All experimental numbers below are traced directly to repository experiment records (\texttt{docs/experiments/ARM\_D\_DEEP\_RE\_PKTDEC.md} and the December 14 Arm B benchmark record). \EXP{} \VER{}
+
+\subsection{Historical Arm B Benchmark (5 Targets)}
+In the December 14 benchmark (\texttt{phase6\_real\_bansos\_nemotron\_20261214-213022/FULL/arm\_b}), black-box \textbf{Arm B} (\texttt{deep\_re=False}, no Analyst) achieved a \textbf{98.4\% mean} agreement across the five C targets (\texttt{pktdec}, \texttt{binint}, \texttt{rld}, \texttt{cksum}, \texttt{kvparse}), with \textbf{\texttt{pktdec} reaching 100.0\% (200/200)} on held-out cases. \EXP{}
+
+\subsection{Exploratory Arm D + Deep RE Experiment (\texttt{pktdec} Only)}
+Run \texttt{arena-20261218-033534-pktdec-77ab72} evaluated exploratory Arm D (\texttt{deep\_re=True}, \texttt{ctap\_enabled=False}, \texttt{agent\_mode="deterministic"}) on \textbf{\texttt{pktdec} only} ($N_{\text{init}}=20$, $N_{\text{ref}}=100$, $N_{\text{held}}=200$, \texttt{thinking="xhigh"}, \texttt{max\_tokens=16384}, \texttt{timeout\_s=300}):
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Round 0 Held-Out Agreement:} \textbf{68.0\%} ($136/200$ matches, \texttt{compiles: True}). \EXP{}
+  \item \textbf{Round 1 Held-Out Agreement (Final):} \textbf{100.0\%} ($200/200$ matches, \texttt{compiles: True}), after disclosing $3$ of $42$ recorded counterexamples. \EXP{}
+  \item \textbf{Model Attribution \& Failover:} Although \texttt{bansosr/nemotron-3.5-super-vl-free} was requested, \texttt{bansosd} received \texttt{HTTP 429} from \texttt{zen} and automatically failed over to \textbf{\texttt{subq-savant-1.4-free}}. This result must \textbf{not} be attributed to Nemotron 3.5. \EXP{} \VER{}
+  \item \textbf{RE Tools Actually Executed:} Because \texttt{ghidra} and \texttt{rizin}/\texttt{r2} were not installed on the host, \texttt{run\_deep\_re\_preanalysis} ran in \texttt{fallback\_only} mode using \textbf{\texttt{objdump}} ($11$ functions, $329$ instructions, $54$ branches) and \textbf{\texttt{extract\_strings()}}. \EXP{} \VER{}
+\end{itemize}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabularx}{\textwidth}{@{}llllX@{}}
+    \toprule
+    \textbf{Experiment} & \textbf{Scope} & \textbf{Model Served} & \textbf{Score} & \textbf{RE Tools Executed} \\
+    \midrule
+    \textbf{Arm B (Dec 14)} & 5 targets & Nemotron 3.5 (Arm B) & \textbf{98.4\%} mean (\texttt{pktdec} \textbf{100\%}) & None (\texttt{deep\_re=False}) \\
+    \textbf{Arm D (Round 0)} & \texttt{pktdec} (200) & \texttt{subq-savant-1.4-free} & \textbf{68.0\%} (136/200) & \texttt{objdump} + \texttt{extract\_strings()} \\
+    \textbf{Arm D (Round 1)} & \texttt{pktdec} (200) & \texttt{subq-savant-1.4-free} & \textbf{100.0\%} (200/200) & \texttt{objdump} + \texttt{extract\_strings()} \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Documented experimental results with exact scope and model attribution. \EXP{}}
+  \label{tab:results}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+      ybar,
+      bar width=22pt,
+      width=0.78\textwidth,
+      height=5.2cm,
+      ymin=0, ymax=112,
+      ylabel={Held-Out Agreement (\%)},
+      symbolic x coords={Arm B Mean (5), Arm B pktdec, Arm D R0 pktdec, Arm D R1 pktdec},
+      xtick=data,
+      nodes near coords,
+      nodes near coords align={vertical},
+      every node near coord/.append style={font=\scriptsize\bfseries},
+      grid=major,
+      grid style={dashed,BorderGray}
+    ]
+      \addplot[fill=SkyAccent] coordinates {(Arm B Mean (5),98.4) (Arm B pktdec,100.0) (Arm D R0 pktdec,68.0) (Arm D R1 pktdec,100.0)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Comparison of historical Arm B and exploratory Arm D (\texttt{pktdec}) held-out agreement. \EXP{}}
+  \label{fig:results-chart}
+\end{figure}
+
+\subsection{Validity Guardrails}
+The Arm D experiment demonstrates that \texttt{subq-savant-1.4-free} with Arm D + \texttt{objdump}/\texttt{strings} + counterexample refinement reached $200/200$ on \texttt{pktdec}. It does \textbf{not} prove that Deep RE alone caused the improvement over Round 0 (counterexamples also changed), nor does it generalize to all five targets. \VER{}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}rrrrrr@{}}
+    \toprule
+    \textbf{Event Seq} & \textbf{Round} & \textbf{Role} & \textbf{Status} & \textbf{Latency (ms)} & \textbf{Response Chars} \\
+    \midrule
+    4  & 0 & \texttt{analyst}     & \texttt{ok: true} & 105,864 & 8,894 \\
+    6  & 0 & \texttt{implementer} & \texttt{ok: true} & 232,864 & 1,872 \\
+    8  & 0 & \texttt{implementer} & \texttt{ok: true} & 128,812 & 1,955 \\
+    56 & 1 & \texttt{analyst}     & \texttt{ok: true} &  47,457 & 4,580 \\
+    58 & 1 & \texttt{implementer} & \texttt{ok: true} & 112,706 & 2,474 \\
+    60 & 1 & \texttt{implementer} & \texttt{ok: true} & 214,307 & 2,491 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Arm D \texttt{pktdec} model-call breakdown from \texttt{events.jsonl} (wall-clock duration $844.307\,\text{s}$; $4$ compile attempts with $0$ failures; $141$ oracle / $310$ candidate run execs; $200$ oracle / $400$ candidate held-out execs; token counts unavailable because \texttt{PiBackend} sets \texttt{usage\_available: false}). \EXP{}}
+  \label{tab:armd-calls}
+\end{table}
+
+% ============================================================================
+% SECTION 11: Electron Desktop Packaging and Setup Instructions
+% ============================================================================
+\section{Electron Desktop Packaging and Setup Instructions}
+\label{sec:packaging}
+
+The Electron main process (\texttt{desktop-3d/electron/main.ts}) locates the repository root via \texttt{RECONX\_REPO\_ROOT} or \texttt{process.resourcesPath/backend}, resolves Python from \texttt{.venv}, \texttt{userData/venv}, or system \texttt{python3}/\texttt{python}, probes an available localhost port starting at \texttt{8765}, and creates \texttt{runs/}, \texttt{arena\_runs/}, and \texttt{logs/} under \texttt{app.getPath('userData')}. \IMPL{}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[node distance=0.6cm and 1.0cm]
+    \node[sysbox=NavyBlue] (app) {\textbf{Electron App}\\(\texttt{desktop-3d})};
+    \node[sysbox=SkyAccent,right=of app] (venv) {\textbf{Host Python 3.12}\\(\texttt{.venv} / system)};
+    \node[sysbox=TealAccent,right=of venv] (gcc) {\textbf{Host C Toolchain}\\(\texttt{gcc} / \texttt{clang} + \texttt{strip})};
+    \node[sysbox=AmberAccent,below=0.7cm of venv] (data) {\textbf{Localhost + UserData}\\\texttt{127.0.0.1:8765}, \texttt{logs/backend.log}};
+    \draw[sysarr=SkyAccent] (app) -- (venv);
+    \draw[sysarr=TealAccent] (venv) -- (gcc);
+    \draw[sysarr=AmberAccent] (app) |- (data);
+    \draw[sysarr=AmberAccent] (venv) -- (data);
+  \end{tikzpicture}
+  \caption{Deployment and runtime architecture showing host toolchain dependencies. \IMPL{}}
+  \label{fig:deploy}
+\end{figure}
+
+\textbf{Important Packaging Caveat:} Packaged Electron builds (\texttt{npm run dist:linux}, \texttt{dist:win}) are \textbf{not} fully standalone; the target host still requires Python 3.12+, \texttt{gcc} or \texttt{clang}, and \texttt{strip} (plus \texttt{pi} for real LLM mode). macOS is outside the current desktop support scope. \VER{}
+
+\begin{lstlisting}[caption={Verified setup commands for Arch Linux, Ubuntu/Debian x64, and Windows 10/11 x64.}]
+# Arch Linux / Ubuntu-Debian x64 (Source Development & Local Launch)
+python -m venv .venv && source .venv/bin/activate
+pip install --no-deps -e .
+PYTHONPATH=src:. python -m reconx build
+cd desktop-3d && npm ci && npm run build && npm start
+
+# Windows 10/11 x64 (PowerShell, MinGW-w64 GCC + Python 3.12 + Node 22)
+py -3.12 -m venv .venv; .\.venv\Scripts\Activate.ps1
+pip install --no-deps -e .; $env:PYTHONPATH="src;."; python -m reconx build
+cd desktop-3d; npm ci; npm run build; npm start
+\end{lstlisting}
+
+% ============================================================================
+% SECTION 12: Mock vs. Real LLM Execution
+% ============================================================================
+\section{Mock vs.\ Real LLM Execution}
+\label{sec:mock-real}
+
+ReconX strictly separates \texttt{MockBackend} (\texttt{backend\_mode="mock"}, UI label \texttt{Mock (safe)}) from real LLM execution (\texttt{backend\_mode="real"}, \texttt{PiBackend}). \IMPL{} \VER{}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Mock Mode:} Uses deterministic synthetic C responses to validate API, SSE, FIPA-ACL projection, compilation, and UI rendering at zero API cost. \textbf{Successful Mock execution never validates real LLM capability.} \VER{}
+  \item \textbf{Real LLM Mode:} Requires a non-mock config (e.g., \texttt{config\_path} inside \texttt{config/}) and valid provider credentials/CLI (\texttt{pi}). Upstream failover (such as \texttt{bansosd} routing \texttt{429} to \texttt{subq-savant-1.4-free}) must be audited via logs rather than assumed from requested model names. \EXP{}
+\end{itemize}
+
+% ============================================================================
+% SECTION 13: Security and Reliability Considerations
+% ============================================================================
+\section{Security and Reliability Considerations}
+\label{sec:security}
+
+No formal third-party security audit has been performed; however, the codebase implements concrete defensive controls:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Electron Isolation:} \texttt{contextIsolation: true}, \texttt{nodeIntegration: false}, \texttt{sandbox: true}, \texttt{setWindowOpenHandler(() => (\{action: 'deny'\}))}, and \texttt{will-navigate} origin checks (\texttt{desktop-3d/electron/main.ts:253-268}). \IMPL{}
+  \item \textbf{Credential Redaction:} \texttt{sanitizeLogText()} in \texttt{main.ts:18-23} and \texttt{sanitize\_error()} in \texttt{adapter.py} redact API keys, bearer tokens, and URL credentials before writing logs or HTTP errors. \IMPL{}
+  \item \textbf{Localhost \& Path Containment:} API binds to \texttt{127.0.0.1} by default; \texttt{\_resolve\_config\_path()} restricts configs to \texttt{config/}; \texttt{\_serve\_static()} enforces \texttt{relative\_to(static\_dir)}. \IMPL{}
+  \item \textbf{Sandboxed Candidate Execution:} Untrusted generated binaries run with \texttt{timeout=2s}, \texttt{mem=512MB}, and \texttt{out\_cap=1MB}. \IMPL{}
+\end{itemize}
+
+% ============================================================================
+% SECTION 14: Testing and Validation
+% ============================================================================
+\section{Testing and Validation}
+\label{sec:testing}
+
+Validation spans Python \texttt{pytest} suites (\texttt{tests/}), TypeScript unit tests (\texttt{desktop-3d/tests/}), build/smoke checks, and GitHub Actions CI (\texttt{.github/workflows/ci.yml}):
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{CI Matrix:} Runs POSIX (\texttt{ubuntu-latest}, Python 3.12, GCC), macOS (\texttt{macos-latest}, core + arena integration), Windows (\texttt{windows-latest}, MinGW-w64 GCC), and \texttt{desktop-3d} (\texttt{npm ci \&\& npm test \&\& npm run build} on Ubuntu, Windows, and macOS). \IMPL{}
+  \item \textbf{End-to-End Smoke Pipeline:} \texttt{python -m reconx smoke} verifies the non-experimental end-to-end pipeline using \texttt{MockBackend}. \IMPL{}
+  \item \textbf{Live Desktop Video Verification:} Recorded in \texttt{desktop-3d/docs/verification/arm-d-deep-re-focused.mp4} ($77.0\,\text{s}$, $1920\times 1080$, $30\,\text{fps}$, $7.5\,\text{MB}$). \VER{}
+\end{itemize}
+
+% ============================================================================
+% SECTION 15: Known Limitations and Future Work
+% ============================================================================
+\section{Known Limitations and Future Work}
+\label{sec:limitations}
+
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Single-Target Arm D Scope:} Arm D + Deep RE is currently documented on \texttt{pktdec} only ($1$ target, $1$ repetition); multi-target Arm D sweeps remain future work. \VER{}
+  \item \textbf{Missing Decompiler Backends:} \texttt{ghidra} and \texttt{rizin}/\texttt{r2} were absent on the experiment host, forcing \texttt{objdump} \texttt{fallback\_only} mode. \EXP{}
+  \item \textbf{Visual-Only Battery Simulation:} The cooperative single-charger system lives only in React memory and resets on restart. \VER{}
+  \item \textbf{Upstream Model Failover:} Rate limits (\texttt{HTTP 429}) can route requests to fallback models; stricter model-pinning assertions are needed. \EXP{}
+  \item \textbf{Host Toolchain Dependencies:} Packaged Electron apps still require Python, GCC/Clang, and \texttt{strip} on the host. \VER{}
+\end{enumerate}
+
+% ============================================================================
+% SECTION 16: Conclusion
+% ============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+ReconX 3D Arena delivers a disciplined, auditable platform for counterexample-guided binary behavioral reconstruction paired with real-time 3D multi-agent observability. By strictly separating AI synthesis roles from deterministic oracles, differential testers, and sandboxed compilers—and by reporting model failover, Arm B vs.\ Arm D boundaries, and frontend-only visual simulations transparently—the project provides a reproducible foundation for future reverse-engineering and multi-agent systems research. \VER{}
+
+% ============================================================================
+% SECTION 17: References
+% ============================================================================
+\section{References}
+\label{sec:references}
+
+\begin{enumerate}[leftmargin=1.8em,label={[\arabic*]}]
+  \item ReconX Repository (\texttt{main} branch): \url{https://github.com/YMA0G0/reconx}
+  \item Core Engine Modules: \texttt{src/reconx/arms.py}, \texttt{runner.py}, \texttt{targets.py}, \texttt{diff.py}, \texttt{observe.py}, \texttt{agent\_runtime.py}, \texttt{tool\_agents.py}.
+  \item Arena API \& ACL Projection: \texttt{reconx\_arena/api.py}, \texttt{run\_manager.py}, \texttt{acl\_projection.py}.
+  \item Desktop 3D Arena: \texttt{desktop-3d/electron/main.ts}, \texttt{preload.ts}, \texttt{src/state/useArenaStore.ts}, \texttt{src/api/sseClient.ts}.
+  \item Experiment Record (Arm D \texttt{pktdec}): \texttt{docs/experiments/ARM\_D\_DEEP\_RE\_PKTDEC.md}.
+  \item CI Workflow: \texttt{.github/workflows/ci.yml}.
+  \item Solar-Lezama, A., ``Program Synthesis by Sketching'' (CEGIS foundation), Ph.D.\ Thesis, UC Berkeley, 2008.
+  \item McKeeman, W.\ M., ``Differential Testing for Software,'' \textit{Digital Technical Journal}, 10(1):100--107, 1998.
+  \item Foundation for Intelligent Physical Agents, \textit{FIPA ACL Message Structure Specification} (SC00061G), 2002.
+\end{enumerate}
+
+% ============================================================================
+% APPENDICES
+% ============================================================================
+\clearpage
+\appendix
+
+\section{Complete Repository Module Inventory}
+\label{app:modules}
+
+{\small
+\begin{longtable}{@{}p{5.5cm}p{2.2cm}p{7.0cm}@{}}
+  \toprule
+  \textbf{Path} & \textbf{Layer} & \textbf{Verified Responsibility} \\
+  \midrule
+  \endhead
+  \texttt{src/reconx/arms.py} & Core Engine & Experimental arm routing (Arms A/B/C/D) \\
+  \texttt{src/reconx/runner.py} & Core Engine & Run orchestration, round loop, artifact persistence \\
+  \texttt{src/reconx/targets.py} & Core Engine & Target registry (\texttt{pktdec}, \texttt{binint}, \texttt{rld}, \texttt{cksum}, \texttt{kvparse}) \& \texttt{TargetOracle} \\
+  \texttt{src/reconx/candidate.py} & Core Engine & Candidate C11 compilation (\texttt{gcc -O1 -std=c11}) \\
+  \texttt{src/reconx/observe.py} & Core Engine & Sandboxed execution (\texttt{2s}, \texttt{512MB}, \texttt{1MB}) \\
+  \texttt{src/reconx/diff.py} & Core Engine & Differential testing (\texttt{diff\_test}) \& counterexample capture \\
+  \texttt{src/reconx/prompts.py} & Core Engine & Prompt construction \& evidence ID binding \\
+  \texttt{src/reconx/backend.py} & Core Engine & Backend interface \& \texttt{MockBackend} \\
+  \texttt{src/reconx/pi\_backend.py} & Core Engine & \texttt{PiBackend} subprocess integration \\
+  \texttt{src/reconx/tool\_agents.py} & Core Engine & Static/dynamic tool agents (\texttt{objdump}, \texttt{extract\_strings}) \\
+  \texttt{src/reconx/agent\_runtime.py} & Core Engine & Exploratory Arm D CTAP runtime (\texttt{ActionPool}, \texttt{Planner}) \\
+  \texttt{src/reconx/ledger.py} & Core Engine & SQLite Evidence Ledger (\texttt{Unknown}/\texttt{Supported}/\texttt{Refuted}) \\
+  \texttt{reconx\_arena/api.py} & Arena API & Standard-library HTTP/1.1 + SSE server \\
+  \texttt{reconx\_arena/run\_manager.py} & Arena API & Run queue, worker threads, idempotency \\
+  \texttt{reconx\_arena/acl\_projection.py} & Arena API & \texttt{reconx-acl-v1} event-to-ACL projection \\
+  \texttt{reconx\_arena/simulation/*} & Arena Sim & Optional deterministic 2D grid-world simulation \\
+  \texttt{desktop-3d/electron/main.ts} & Desktop & Electron main process, backend lifecycle, security \\
+  \texttt{desktop-3d/electron/preload.ts} & Desktop & \texttt{contextBridge} IPC surface (\texttt{window.reconxDesktop}) \\
+  \texttt{desktop-3d/src/state/useArenaStore.ts} & Desktop & Reducer state machine, SSE replay, visual battery ticks \\
+  \texttt{desktop-3d/src/api/sseClient.ts} & Desktop & \texttt{EventSource} client with \texttt{seq} deduplication \\
+  \texttt{desktop-3d/src/ui/OutputModal.tsx} & Desktop & Reconstructed C11 code, diagnostics, JSON viewer \\
+  \bottomrule
+  \caption{Verified module inventory across Core Engine, Arena API, and Desktop 3D Arena. \IMPL{}}
+\end{longtable}
+}
+
+\section{SQLite Evidence Ledger Schema (\texttt{ledger.sqlite})}
+\label{app:ledger}
+
+\begin{lstlisting}[language=SQL,caption={Core provenance tables in \texttt{src/reconx/ledger.py:35-90}.}]
+CREATE TABLE IF NOT EXISTS runs (
+    run_id TEXT PRIMARY KEY, target_id TEXT NOT NULL, arm TEXT NOT NULL,
+    rep INTEGER NOT NULL, model_id TEXT NOT NULL, seed INTEGER NOT NULL,
+    prompt_version TEXT NOT NULL, experimental INTEGER NOT NULL DEFAULT 1,
+    started_at TEXT NOT NULL, ended_at TEXT, status TEXT NOT NULL,
+    config_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS observations (
+    obs_id TEXT PRIMARY KEY, run_id TEXT, target_id TEXT NOT NULL,
+    input_hex TEXT NOT NULL, stdout_hex TEXT NOT NULL, stderr_hex TEXT NOT NULL,
+    exit_code INTEGER NOT NULL, timed_out INTEGER NOT NULL DEFAULT 0,
+    output_limit INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL,
+    test_set TEXT NOT NULL, round INTEGER NOT NULL DEFAULT 0,
+    seq INTEGER NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS claims (
+    claim_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, target_id TEXT NOT NULL,
+    claim_text TEXT NOT NULL, scope TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('Unknown','Supported','Refuted')),
+    revision INTEGER NOT NULL, sup_evidence TEXT NOT NULL,
+    con_evidence TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+\end{lstlisting}
+
+\section{Environment Variables \& Runtime Configuration}
+\label{app:env}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabularx}{\textwidth}{@{}llX@{}}
+    \toprule
+    \textbf{Variable} & \textbf{Default} & \textbf{Effect (\texttt{desktop-3d/electron/main.ts}, \texttt{api.py})} \\
+    \midrule
+    \texttt{RECONX\_BACKEND\_HOST} & \texttt{127.0.0.1} & Bind address for spawned Python Arena API \\
+    \texttt{RECONX\_BACKEND\_PORT} & \texttt{8765} & Preferred API port (falls back to ephemeral port if busy) \\
+    \texttt{RECONX\_API\_BASE} & \textit{unset} & Attach to external API instead of spawning backend \\
+    \texttt{RECONX\_REPO\_ROOT} & \textit{auto-detected} & Explicit repository root containing \texttt{reconx\_arena/} \\
+    \texttt{RECONX\_PYTHON} & \texttt{.venv} / \texttt{python3} & Explicit Python 3.12+ executable path \\
+    \texttt{RECONX\_DATA\_DIR} & \texttt{userData} & Base directory for \texttt{runs/}, \texttt{arena\_runs/}, \texttt{logs/} \\
+    \texttt{RECONX\_CONFIG} & \texttt{config/smoke.json} & Backend config file passed to \texttt{reconx\_arena serve} \\
+    \texttt{RECONX\_ALLOWED\_ORIGINS} & \textit{empty} & Comma-separated extra CORS origins \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Runtime environment variables supported by Electron and the Arena API. \IMPL{}}
+\end{table}
+
+\section{Verification \& Test Matrix}
+\label{app:tests}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabularx}{\textwidth}{@{}llX@{}}
+    \toprule
+    \textbf{Suite / Job} & \textbf{Scope} & \textbf{Observed Status / Notes} \\
+    \midrule
+    \texttt{pytest tests/} & Python core \& Arena & Executed locally: 7 tests in \texttt{test\_armc\_repairs.py} and \texttt{test\_armc\_stabilization.py} failed without prebuilt \texttt{build/bin/*} / Arm C env; remaining suites passed or skipped. \\
+    \texttt{desktop-3d} (\texttt{adapter.test.ts}) & Frontend API adapter & TypeScript test suite (\texttt{tsc -p tsconfig.test.json \&\& node --test}); requires Node/TypeScript toolchain on host (\texttt{tsc} absent in minimal shell PATH). \\
+    CI \texttt{posix} / \texttt{macos} / \texttt{windows} & Cross-platform & Defined in \texttt{.github/workflows/ci.yml}; builds native targets via \texttt{python -m reconx build} before running \texttt{pytest}. \\
+    CI \texttt{desktop-3d} & 3-OS matrix & Runs \texttt{npm ci \&\& npm test \&\& npm run build} on Ubuntu, Windows, and macOS. \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Verification matrix across local execution and GitHub Actions CI. \VER{}}
+\end{table}
+
+\section{Artifact Directory Layout \& Event Journal Schema}
+\label{app:artifacts}
+
+Each Arena run managed by \texttt{RunManager} (\texttt{reconx\_arena/run\_manager.py}) writes an isolated directory under \texttt{runsRoot} (\texttt{RECONX\_RUNS\_ROOT}) and registers run metadata under \texttt{registryDir} (\texttt{RECONX\_REGISTRY\_DIR}). \IMPL{}
+
+\begin{lstlisting}[caption={Per-run artifact layout and \texttt{events.jsonl} record structure.}]
+runs/<run_id>/
+  events.jsonl         # Append-only sequenced event stream (seq = 1, 2, ...)
+  events.meta.json     # Terminal completion marker ({"status": "complete"})
+  candidates/          # Generated C11 sources (e.g., round_0.c, round_1.c)
+  counterexamples/     # Minimized Oracle vs. Candidate mismatch payloads
+\end{lstlisting}
+
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Contiguous Sequence Invariant:} \texttt{parseOfflineJournal()} in \texttt{desktop-3d/src/state/useArenaStore.ts:563-595} validates that \texttt{events.jsonl} sequence numbers are contiguous (\texttt{e.seq === idx + 1}) and checks \texttt{events.meta.json} (\texttt{status === "complete"}) before enabling full offline replay. \IMPL{}
+  \item \textbf{Idempotent Run Creation:} \texttt{POST /api/runs} accepts an optional \texttt{client\_request\_id}; \texttt{RunManager} deduplicates retries with the same ID, returning \texttt{200} for an existing run or \texttt{201} when newly queued (\texttt{reconx\_arena/api.py:325-331}). \IMPL{}
+\end{itemize}
+
+\end{document}
