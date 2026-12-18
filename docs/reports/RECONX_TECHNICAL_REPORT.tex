@@ -1,0 +1,275 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[margin=1.7cm,top=1.9cm,bottom=1.9cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+
+\definecolor{navy}{HTML}{0B1930}
+\definecolor{sky}{HTML}{0284C7}
+\definecolor{tealaccent}{HTML}{0D9488}
+\definecolor{softbg}{HTML}{F1F5F9}
+\definecolor{warnbg}{HTML}{FEF3C7}
+\definecolor{warnborder}{HTML}{D97706}
+\definecolor{muted}{HTML}{475569}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=sky,
+  urlcolor=sky,
+  citecolor=sky,
+  pdftitle={ReconX Technical Report},
+  pdfauthor={ReconX Engineering \& Research Contributors}
+}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\tagimpl}{\textbf{\scriptsize\textcolor{tealaccent}{[IMPLEMENTED]}}}
+\newcommand{\tagver}{\textbf{\scriptsize\textcolor{sky}{[VERIFIED]}}}
+\newcommand{\tagexp}{\textbf{\scriptsize\textcolor{navy}{[EXPERIMENTAL]}}}
+\newcommand{\taginf}{\textbf{\scriptsize\textcolor{warnborder}{[INFERENCE]}}}
+\newcommand{\tagplan}{\textbf{\scriptsize\textcolor{muted}{[PLANNED]}}}
+\newcommand{\tagnotval}{\textbf{\scriptsize\textcolor{warnborder}{[NOT VALIDATED]}}}
+
+\newtcolorbox{summarybox}[2][navy]{
+  colback=softbg,colframe=#1,boxrule=0.7pt,arc=3pt,
+  left=8pt,right=8pt,top=5pt,bottom=5pt,
+  title={\textbf{#2}},fonttitle=\bfseries\color{white},coltitle=white
+}
+
+\newtcolorbox{caveatbox}[1]{
+  colback=warnbg,colframe=warnborder,boxrule=0.7pt,arc=3pt,
+  left=8pt,right=8pt,top=5pt,bottom=5pt,
+  title={\textbf{#1}},fonttitle=\bfseries\color{white}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\textcolor{muted}{\small \textbf{ReconX} Technical Report}}
+\fancyhead[R]{\textcolor{muted}{\small Behavioral Binary Reconstruction \& 3D Arena}}
+\fancyfoot[C]{\textcolor{muted}{\small Page \thepage}}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\setlist[itemize]{itemsep=1.5pt,topsep=2pt}
+\setlist[enumerate]{itemsep=1.5pt,topsep=2pt}
+
+\begin{document}
+
+% ==================== COMPACT TITLE HEADER ====================
+\begin{center}
+  {\color{sky}\rule{\linewidth}{2pt}}\\[0.35cm]
+  {\LARGE\bfseries\color{navy} ReconX: Counterexample-Guided Agentic Reconstruction\\of Closed-Source Binary Behavior}\\[0.2cm]
+  {\normalsize\color{muted} Complete Technical Report --- Architecture, Methodology, Reverse Engineering, 3D Arena, and Experimental Evidence}\\[0.15cm]
+  {\small\color{muted} Repository: \href{https://github.com/YMA0G0/reconx}{\code{github.com/YMA0G0/reconx}} \quad|\quad Evidence Standard: Source Code, Tests, and Recorded Artifacts}\\[0.2cm]
+  {\color{sky}\rule{\linewidth}{1pt}}
+\end{center}
+\vspace{0.2cm}
+
+% ==================== 1. ABSTRACT ====================
+\section{Abstract}
+\textbf{ReconX} is a reproducible experimental harness and desktop visualization system for \emph{behavioral reconstruction} of stripped, compiled C binaries without access to reference source code \tagimpl. Given an unknown native binary $B$ acting as a black-box \code{TargetOracle}, ReconX synthesizes deterministic C11 candidate programs, compiles them with \code{gcc -O1 -std=c11}, executes them under strict OS-level process containment, and compares candidate outputs byte-for-byte against $B$ over disjoint input splits \tagimpl. Unlike unconstrained single-turn LLM code generation, ReconX separates deterministic infrastructure (splitting, containment, compilation, differential testing, SQLite evidence ledger, and held-out evaluation) from bounded LLM roles (\code{Implementer} and \code{Analyst}) \tagimpl. The repository integrates the \code{reconx\_arena} REST/SSE server and the \code{desktop-3d} Electron/React/Three.js visualizer (\code{BACKEND\_EVENT\_PROJECTION}) \tagimpl. Empirically, a historical black-box \code{Arm B} benchmark achieved a \textbf{98.4\%} mean held-out agreement across five targets (\code{pktdec}: 100\%, \code{n=200}) \tagexp \tagver, while an exploratory \code{Arm D + Deep RE} run on \code{pktdec} improved from \textbf{68.0\%} (136/200) in Round 0 to \textbf{100.0\%} (200/200) in Round 1 using \code{objdump} and string extraction—though actual inference ran on \code{subq-savant-1.4-free} after an upstream HTTP 429 failover from the requested Nemotron 3.5 model \tagver. Key limitations include single-target/single-rep Arm D scope, absence of Ghidra/Rizin in the measured run, and deferred macOS runtime validation.
+
+% ==================== 2. INTRODUCTION ====================
+\section{Introduction and Problem Formulation}
+Reverse engineering and reimplementing closed-source native binaries is a central challenge in software security, legacy migration, and malware analysis. When reference source code is unavailable and symbols are stripped (\code{strip}), an engineer cannot inspect high-level control flow or variable semantics directly. Prompting a Large Language Model (LLM) in a single turn from a small sample of input/output pairs is insufficient for three reasons: (1) finite initial samples rarely expose all validation branches or boundary errors; (2) generated C code frequently fails compilation or violates ABI/I/O contracts; and (3) unverified LLM outputs provide no behavioral guarantee on unseen inputs.
+
+ReconX addresses this by framing reconstruction as an evidence-driven, budget-bounded \emph{go/no-go} experiment \tagimpl. Rather than relying on autonomous, unconstrained agent loops, ReconX enforces:
+\begin{itemize}
+  \item \textbf{Byte-level disjoint splits} (\code{initial}, \code{refinement}, \code{heldout}) with SHA-256 manifests preventing data leakage \tagimpl.
+  \item \textbf{Deterministic process containment} isolating untrusted candidate binaries on POSIX and Windows \tagimpl.
+  \item \textbf{Differential counterexample feedback} disclosing bounded mismatches (\code{counterexamples\_per\_round}) rather than flooding prompts \tagimpl.
+  \item \textbf{Intention-to-Treat (ITT) held-out evaluation} scoring all planned cells, including non-compiling or missing candidates as $0.0\%$ \tagimpl.
+\end{itemize}
+The current target suite (\code{src/reconx/targets.py::TARGET\_IDS}) comprises five author-selected C11 programs in \code{targets/*.c}: \code{pktdec} (binary packet decoder), \code{binint} (mixed-base integer parser), \code{rld} (run-length decoder), \code{cksum} (multi-checksum utility), and \code{kvparse} (config parser) \tagimpl. Reference sources are used solely to build oracle binaries and are never exposed to any model role \tagver.
+
+% ==================== 3. SYSTEM ARCHITECTURE ====================
+\section{System Architecture}
+ReconX is implemented in plain Python (\code{pyproject.toml} requires only \code{requests} at runtime; no LangChain, LangGraph, or CrewAI) paired with a TypeScript/React/Three.js Electron frontend \tagimpl. Figure~\ref{fig:arch} illustrates the component boundaries and data flow.
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\linewidth}{!}{%
+  \begin{tikzpicture}[
+    node distance=0.85cm and 1.1cm,
+    box/.style={draw=navy,fill=softbg,rounded corners=3pt,minimum width=2.7cm,minimum height=0.85cm,font=\small,align=center},
+    ai/.style={draw=tealaccent,fill=softbg,rounded corners=3pt,minimum width=2.7cm,minimum height=0.85cm,font=\small,align=center},
+    warn/.style={draw=warnborder,fill=warnbg,rounded corners=3pt,minimum width=2.7cm,minimum height=0.85cm,font=\small,align=center}
+  ]
+    \node[box] (oracle) {\textbf{Reference Oracle}\\\code{TargetOracle} (\code{build/bin/*})};
+    \node[box, right=of oracle] (orch) {\textbf{Orchestrator}\\\code{runner.py} / \code{arms.py}};
+    \node[ai, right=of orch] (impl) {\textbf{Implementer / Analyst}\\\code{backend.py} / \code{pi\_backend.py}};
+    \node[box, below=of impl] (comp) {\textbf{Compiler \& Sandbox}\\\code{gcc -O1 -std=c11} / \code{observe.py}};
+    \node[warn, below=of orch] (diff) {\textbf{Differential Tester}\\\code{diff.py} + \code{ledger.sqlite}};
+    \node[box, below=of oracle] (deepre) {\textbf{Deep RE (Arm D only)}\\\code{tool\_agents.py} (\code{objdump})};
+    \node[box, right=of comp, xshift=-0.2cm] (arena) {\textbf{Arena \& 3D UI}\\\code{reconx\_arena} $\to$ \code{desktop-3d}};
+
+    \draw[-{Stealth}] (oracle) -- node[above]{\scriptsize 20 initial} (orch);
+    \draw[-{Stealth}] (orch) -- node[above]{\scriptsize Prompts} (impl);
+    \draw[-{Stealth}] (impl) -- node[right]{\scriptsize C11 src} (comp);
+    \draw[-{Stealth}] (comp) -- node[above]{\scriptsize Candidate} (diff);
+    \draw[-{Stealth}] (oracle) -- (diff);
+    \draw[-{Stealth}] (diff) -- node[left]{\scriptsize Disclosed cex} (orch);
+    \draw[-{Stealth}, dashed] (deepre) -- node[left]{\scriptsize Hints} (orch);
+    \draw[-{Stealth}] (orch.north) |- ++(0,0.45) -| node[above, pos=0.25]{\scriptsize \code{reconx-event-v1} SSE} (arena.north);
+  \end{tikzpicture}%
+  }
+  \caption{ReconX system architecture and data flow across core Python engine, Deep RE (Arm D), and Desktop 3D Arena \tagimpl.}
+  \label{fig:arch}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Orchestrator (\code{src/reconx/runner.py}, \code{arms.py}):} Executes the target $\times$ arm $\times$ repetition matrix under fixed budgets (\code{rounds\_max=3}, \code{model\_calls\_max\_per\_run=12}, \code{wall\_clock\_max\_s\_per\_run=900}), enforces prompt limits, and persists all artifacts and SQLite ledger rows (\code{src/reconx/ledger.py}) \tagimpl.
+  \item \textbf{Implementer \& Analyst (\code{src/reconx/prompts.py}, \code{backend.py}, \code{pi\_backend.py}):} The \code{Implementer} synthesizes C11 code in a single fenced \code{```c} block. In Arms C and D, an \code{Analyst} role mediates observations and counterexamples into structured specification deltas (\code{recon-delta-v2}) stored in \code{ctx.effective\_spec}; \code{Arm B} has no \code{Analyst} \tagimpl.
+  \item \textbf{Reference Oracle (\code{src/reconx/targets.py}):} Wraps stripped native binaries and executes them via \code{observe.run\_observed} \tagimpl.
+  \item \textbf{Differential Tester (\code{src/reconx/diff.py}):} Evaluates candidates against the oracle over the refinement split without output normalization and records append-only counterexamples \tagimpl.
+  \item \textbf{Compiler \& Runtime (\code{src/reconx/candidate.py}, \code{observe.py}):} Compiles candidate C11 sources with \code{gcc -O1 -std=c11} (allowing \code{compile\_repair\_attempts=1}) and enforces \code{timeout\_s=2.0} (exit \code{124}), \code{mem\_mb=512}, and streaming \code{out\_cap\_bytes=1 MiB} (exit \code{126}) \tagimpl.
+  \item \textbf{Deep RE Subsystem (\code{src/reconx/tool\_agents.py}, \code{deep\_re\_cache.py}):} Invoked \emph{only} when \code{ctx.deep\_re=True} and \code{ctx.arm == "D"} (\code{arms.py:1642, 2954}) \tagimpl.
+  \item \textbf{Desktop 3D Arena (\code{reconx\_arena/}, \code{desktop-3d/}):} Standard-library HTTP/SSE server wrapping \code{RunManager} and an Electron/React/Three.js UI projecting \code{reconx-event-v1} events \tagimpl.
+\end{itemize}
+
+% ==================== 4. RECONSTRUCTION METHODOLOGY ====================
+\section{Reconstruction Methodology}
+The execution lifecycle proceeds in ten deterministic stages \tagimpl:
+\begin{enumerate}
+  \item \textbf{Target Preparation (\code{reconx build}):} Compiles \code{targets/*.c} into stripped native executables in \code{build/bin/} and hashes them for provenance \tagimpl.
+  \item \textbf{Input Generation (\code{reconx splits}):} Draws deterministic, byte-disjoint splits (\code{generator\_seed=20261015}): $N_{\text{init}}=20$, $N_{\text{ref}}=100$, and $N_{\text{held-out}}=200$ per target \tagimpl.
+  \item \textbf{Oracle Execution:} Runs \code{TargetOracle.observe(x)} on each initial input $x_i$ to collect exact \code{(stdout, stderr, exit\_code, timed\_out, output\_limit)} tuples \tagimpl.
+  \item \textbf{Observation Collection:} Records initial observations in \code{ledger.sqlite} with traceable \code{obs\_id} identifiers \tagimpl.
+  \item \textbf{Candidate Implementation:} Dispatches Round 0 prompt (\code{IMPL\_SYSTEM} + initial observations, or Analyst spec in Arm C/D); truncated replies (\code{finish\_reason="length"}) fail closed \tagimpl.
+  \item \textbf{Compilation:} Compiles candidate C11 with \code{gcc -O1 -std=c11}; on failure, allows one repair call (budget \code{compile\_repair\_attempts} = 1) \tagimpl.
+  \item \textbf{Differential Evaluation:} Runs \code{diff\_test} over the 100 refinement inputs, comparing candidate and oracle observations byte-for-byte \tagimpl.
+  \item \textbf{Counterexample Generation:} Appends mismatches to \code{counterexamples/} and discloses at most 3 per round (\code{counterexamples\_per\_round}) \tagimpl.
+  \item \textbf{Refinement:} Repeats up to \code{rounds\_max=3} until zero mismatches remain or budgets exhaust \tagimpl.
+  \item \textbf{Held-Out Evaluation (\code{reconx eval} / \code{verify}):} The \emph{only} stage permitted to read \code{*.heldout.hex}. Agreement is defined as:
+\end{enumerate}
+\[
+\mathrm{Agreement}(\%) = \frac{100}{N_{\text{held-out}}} \sum_{i=1}^{N_{\text{held-out}}} \mathbf{1}\Big[\mathrm{obs}_{\mathrm{cand}}(x_i) = \mathrm{obs}_{\mathrm{oracle}}(x_i)\Big]
+\]
+Under Intention-to-Treat (ITT), \code{NO\_CANDIDATE} or non-compiling terminal cells contribute $0.0\%$ to the denominator rather than being excluded \tagimpl.
+
+% ==================== 5. EXPERIMENTAL ARMS \& RE ====================
+\section{Experimental Arms and Reverse Engineering}
+ReconX separates frozen confirmatory baselines (\code{Arms A, B, C} in \code{config/pilot.json}) from exploratory \code{Arm D} \tagimpl:
+\begin{itemize}
+  \item \textbf{Arm B (Black-box Iterative Baseline):} Strictly black-box (\code{deep\_re=False} enforced at \code{arms.py:2954}). The \code{Implementer} sees only initial examples, disclosed raw counterexamples, and compiler diagnostics, with no \code{Analyst} and no RE tools \tagimpl.
+  \item \textbf{Arm D (Exploratory Multi-Agent + Optional Deep RE):} Coordinates five bounded agents (\code{agt-static}, \code{agt-probe}, \code{agt-analyst}, \code{agt-implement}, \code{agt-repair}) via \code{action\_pool.ActionPool} (\code{CTAP}) and a neutral deterministic \code{Planner} (\textbf{0 LLM calls}) \tagimpl. Agent policy defaults to \code{agent\_mode="deterministic"} (with opt-in \code{"llm"} mode) \tagimpl.
+\end{itemize}
+
+When \code{--deep-re} (\code{deep\_re=True}) is enabled on Arm D, \code{run\_deep\_re\_preanalysis()} (\code{tool\_agents.py:895}) caches structural hints under schema \code{deep-re-cache-v2} (hashing \code{binary\_sha256}, \code{rizin\_version}, \code{ghidra\_version}, \code{selected\_tools}, \code{analysis\_settings}, and \code{cache\_schema\_version}) \tagimpl. Table~\ref{tab:re-tools} documents the exact RE tool status verified in the Arm D \code{pktdec} experiment (\code{arena-20261218-033534-pktdec-77ab72}).
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \begin{tabular}{@{}llll@{}}
+    \toprule
+    \textbf{Tool / Component} & \textbf{Host Status} & \textbf{Executed in Arm D?} & \textbf{Observed Role / Output} \\
+    \midrule
+    \code{objdump} (GNU Binutils 2.47) & Installed & \textbf{Yes} (\code{fallback\_only}) & ELF \code{x86\_64}, 11 funcs, 329 insns, 54 branches, 25 cmp \\
+    \code{extract\_strings()} (internal) & Built-in & \textbf{Yes} (\code{static\_inspector}) & 4 MiB read cap + \code{\_is\_sensitive\_string} redaction \\
+    \code{generate\_fuzz\_probes()} & Built-in & \textbf{Yes} (\code{dynamic\_probe}) & Seeded deterministic mutation probing (not AFL++) \\
+    \code{readelf}, \code{nm}, \code{gdb}, \code{strace} & Installed & \textbf{No} & Not invoked by \code{run\_deep\_re\_preanalysis} \\
+    \code{ghidra\_headless}, \code{rizin}/\code{r2} & \textbf{Not installed} & \textbf{No} & Absent on host; triggered \code{objdump} fallback \\
+    \bottomrule
+  \end{tabular}
+  \caption{Verified distinction between installed, available, and actually executed RE tools in \code{arena-20261218-033534-pktdec-77ab72} \tagver.}
+  \label{tab:re-tools}
+\end{table}
+
+% ==================== 6. DESKTOP 3D ARENA ====================
+\section{Desktop 3D Arena and Engineering Implementation}
+The \code{desktop-3d/} application provides an interactive 3D robotics lab built with \textbf{Electron 33}, \textbf{React 18}, \textbf{TypeScript 5.6}, \textbf{Three.js 0.169}, \textbf{@react-three/fiber}, and \textbf{@react-three/drei} \tagimpl. It connects to \code{reconx\_arena} (\code{reconx\_arena/api.py}) via HTTP REST and Server-Sent Events (SSE, \code{reconx-event-v1}) with sequence deduplication and queue-drain synchronization (\code{src/state/useArenaStore.ts}) \tagimpl.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{../../desktop-3d/docs/visual-upgrade/after-upgrade.png}
+    \vspace{2pt}
+    {\scriptsize (a) Upgraded 3D Robotics Lab (\code{Master}, \code{PC-1..3}, \code{CHARGER})}
+  \end{minipage}
+  \hfill
+  \begin{minipage}[t]{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{../../desktop-3d/docs/screenshots/e2e-evaluated.png}
+    \vspace{2pt}
+    {\scriptsize (b) Completed \code{Mock} \code{binint} run with \code{RunSummaryCard} \& ACL}
+  \end{minipage}
+  \caption{Desktop 3D Arena UI showing (a) studio IBL, fading grid, and station pads, and (b) live \code{BACKEND\_EVENT\_PROJECTION} \tagver.}
+  \label{fig:arena}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Real Events vs. UI Projection:} Every movement of the \code{Coder}, \code{Oracle}, and \code{Tester} rovers and every entry in \code{fipa-acl.log} is a deterministic \code{BACKEND\_EVENT\_PROJECTION} (\code{src/state/aclMapper.ts}) of real \code{reconx-event-v1} backend events—never autonomous 3D agent negotiation \tagver.
+  \item \textbf{Dynamic Discovery \& Attribution:} \code{App.tsx} queries \code{/api/participants} (falling back to \code{ARENA\_4\_ROSTER} offline) and \code{/api/capabilities} (checking backend configuration and \code{gcc}/\code{pi} availability). \code{RunSummaryCard.tsx} surfaces \code{Requested vs. Actual} model identity when an upstream router fails over \tagimpl.
+  \item \textbf{Lifecycle \& Security Hardening:} \code{desktop-3d/electron/main.ts} discovers \code{reconx\_arena} from the repo root or packaged \code{resources/backend}, falls back to an ephemeral \code{127.0.0.1} port on conflict, stores artifacts/logs in \code{app.getPath('userData')}, enforces \code{contextIsolation: true}, \code{nodeIntegration: false}, \code{sandbox: true}, blocks external navigation, and redacts credentials in \code{backend.log}. \code{reconx\_arena/api.py} restricts CORS to \code{127.0.0.1}, \code{localhost}, \code{null} (Electron), and \code{RECONX\_ALLOWED\_ORIGINS} \tagimpl.
+\end{itemize}
+
+% ==================== 7. EXPERIMENTAL EVALUATION ====================
+\section{Experimental Evaluation and Results}
+Table~\ref{tab:results} summarizes the three key documented experiments across \code{Arm B} and \code{Arm D}.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \begin{tabularx}{\linewidth}{@{}p{3.6cm}p{2.2cm}p{2.9cm}p{1.9cm}p{1.8cm}X@{}}
+    \toprule
+    \textbf{Experiment / Run ID} & \textbf{Condition} & \textbf{Actual Model} & \textbf{Scope} & \textbf{Held-Out} & \textbf{Status / Notes} \\
+    \midrule
+    \code{phase6\_real\_bansos\_}\newline\code{nemotron} & Arm B (\code{deep\_re=F}) & \code{nemotron-3.5-}\newline\code{super-vl-free} & 5 targets ($n=200$) & \textbf{98.4\%} mean & \tagexp \tagver; \code{pktdec}: 100\%, \code{kvparse}: 92\% \\
+    \code{arena-20261218-}\newline\code{033534-pktdec} & Arm D (\code{deep\_re=T}) & \textbf{\code{subq-savant-}\newline\code{1.4-free}} & \code{pktdec} only ($n=200$) & \textbf{68\% $\to$ 100\%} & \tagexp \tagver; HTTP 429 failover; \code{objdump} \\
+    \code{arena-20261218-}\newline\code{030433-pktdec} & Arm B (\code{smoke}) & \code{nemotron-3-}\newline\code{ultra-550b} & \code{pktdec} ($n=20$) & \textbf{60.0\%} (12/20) & \tagver; $N_{\text{init}}=5$ \& R1 300s timeout \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Documented experimental results with exact condition, model attribution, and scope \tagver.}
+  \label{tab:results}
+\end{table}
+
+\textbf{Critical Attribution \& Interpretation Notes:}
+\begin{enumerate}
+  \item \textbf{Upstream Failover in Arm D:} Run \code{arena-20261218-033534-pktdec-77ab72} requested \code{nemotron-3.5-}\allowbreak\code{super-vl-free} via \code{bansosr} (\code{pi}, \code{xhigh}, \code{max\_tokens=16384}, \code{timeout=300s}), but \code{zen} returned \code{HTTP 429} and \code{bansosd} failed over to \code{subq-savant-1.4-free} \tagver. This result must \textbf{not} be attributed to Nemotron 3.5.
+  \item \textbf{Single-Target Scope \& Attribution:} The 100\% (200/200) Round 1 score applies solely to \code{pktdec} ($N_{\text{init}}=20$, $N_{\text{ref}}=100$, 42 counterexamples recorded, 3 disclosed, 4 compiles with 0 failures, 844.3s wall-clock) \tagver. Improvement from 68\% to 100\% combined \code{objdump} hints, Analyst specification updates, and iterative differential refinement—not Deep RE alone \tagver.
+  \item \textbf{Smoke Run Incomparability:} The 60\% NVIDIA Ultra run used \code{smoke} budgets ($N_{\text{init}}=5$, missing error-code examples in Round 0) and timed out at 300.1s in Round 1; it is not a fair model comparison \tagver.
+\end{enumerate}
+
+% ==================== 8. TESTING, PORTABILITY \& REPRODUCIBILITY ====================
+\section{Testing, Portability, and Reproducibility}
+\begin{itemize}
+  \item \textbf{Python Test Suite (\code{tests/}):} Verified locally on Linux via \code{PYTHONPATH=src:. python -m pytest tests/ -q} (100\% passing with 7 platform-specific skips) \tagver, including \code{test\_reconx\_arena\_integration.py} covering \code{/api/health}, \code{/api/capabilities}, \code{/api/participants}, restricted CORS, Mock run execution, SSE replay, held-out evaluation, and \code{RunManager} restart recovery \tagver.
+  \item \textbf{Desktop 3D Tests \& Build:} Verified locally via \code{npm test} (9/9 unit tests in \code{tests/adapter.test.ts}) and \code{npm run build} (\code{tsc -p tsconfig.electron.json && tsc && vite build}) \tagver.
+  \item \textbf{OS Support \& CI Matrix (\code{.github/workflows/ci.yml}):} \textbf{Linux} (Arch/Ubuntu) is locally tested and validated on \code{ubuntu-latest}. \textbf{Windows 10/11 x64} is validated via \code{windows-latest} CI (MinGW-w64 \code{gcc}/\code{strip} + Win32 Job Object containment tests) \tagimpl \tagnotval{} locally on Windows hardware. \textbf{macOS} is deferred outside the project's validated support scope (a \code{macos-latest} CI job and \code{electron-builder} target exist in configuration, but have not been locally validated on Apple hardware) \tagnotval.
+  \item \textbf{Reproducing Locally:} Clone the repo, create a Python $\ge 3.11$ venv, run \code{pip install -e . pytest}, build targets with \code{PYTHONPATH=src:. python -m reconx build}, and launch \code{cd desktop-3d && npm ci && npm start} for Mock mode or configure \code{config/providers.example.json} with environment credentials for real LLM runs \tagimpl.
+\end{itemize}
+
+% ==================== 9. LIMITATIONS \& FUTURE WORK ====================
+\section{Limitations and Future Work}
+\textbf{Verified Limitations \tagver:}
+(1) Benchmark coverage is restricted to five author-selected C programs; (2) the Arm D + Deep RE run covers only \code{pktdec} ($n=1$ rep) in \code{objdump} \code{fallback\_only} mode without Ghidra/Rizin; (3) external router failover (\code{bansosd}) can silently substitute upstream models unless audited; (4) high-reasoning 550B models risk hitting 300s subprocess timeouts on refinement prompts; (5) \code{electron-builder} installers (\code{.AppImage}, \code{.exe}, \code{.dmg}) are configured but not end-to-end packaged/tested across all host OSes.
+
+\textbf{Planned Future Work \tagplan:}
+Installing and validating \code{Ghidra} (\code{DecompInterface}) and \code{Rizin} on Arm D across all five targets; adding symbolic execution (\code{angr}/Z3), dynamic binary instrumentation (\code{Frida}), and coverage-guided fuzzing (\code{AFL++}) as noted in \code{docs/ARCHITECTURE.md}.
+
+% ==================== 10. CONCLUSION ====================
+\section{Conclusion}
+ReconX demonstrates a disciplined, inspectable engineering architecture for black-box and tool-assisted behavioral reconstruction of C binaries \tagimpl. By isolating untrusted execution in OS sandboxes, enforcing disjoint splits and ITT held-out evaluation, and projecting backend events honestly into the Desktop 3D Arena, the project provides a solid foundation for reproducible agentic reconstruction research while transparently bounding its current empirical claims \tagver.
+
+% ==================== REFERENCES ====================
+\begin{thebibliography}{9}
+  \bibitem{readme} ReconX Repository Root, \href{https://github.com/YMA0G0/reconx/blob/main/README.md}{\code{README.md}} and \href{https://github.com/YMA0G0/reconx/blob/main/docs/ARCHITECTURE.md}{\code{docs/ARCHITECTURE.md}}.
+  \bibitem{armd} Arm D + Deep RE \code{pktdec} Experiment Record, \href{https://github.com/YMA0G0/reconx/blob/main/docs/experiments/ARM_D_DEEP_RE_PKTDEC.md}{\code{docs/experiments/ARM\_D\_DEEP\_RE\_PKTDEC.md}}.
+  \bibitem{video} Focused Video Verification (\code{arm-d-deep-re-focused.mp4}, 77.0s, 1920x1080, 30fps), \href{https://github.com/YMA0G0/reconx/blob/main/desktop-3d/docs/verification/ARM_D_DEEP_RE_VIDEO_VERIFICATION.md}{\code{ARM\_D\_DEEP\_RE\_VIDEO\_VERIFICATION.md}}.
+  \bibitem{dev} Cross-Platform Installation \& Developer Guide, \href{https://github.com/YMA0G0/reconx/blob/main/docs/DEVELOPMENT.md}{\code{docs/DEVELOPMENT.md}} and \href{https://github.com/YMA0G0/reconx/blob/main/desktop-3d/README.md}{\code{desktop-3d/README.md}}.
+\end{thebibliography}
+
+\end{document}
