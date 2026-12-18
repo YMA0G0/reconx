@@ -1,0 +1,79 @@
+{
+  "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
+  "appId": "com.reconx.arena3d",
+  "productName": "ReconX 3D Arena",
+  "directories": {
+    "output": "release"
+  },
+  "files": [
+    "dist/**/*",
+    "dist-electron/**/*",
+    "package.json"
+  ],
+  "extraResources": [
+    {
+      "from": "../src",
+      "to": "backend/src",
+      "filter": ["**/*", "!**/__pycache__/**", "!**/*.pyc"]
+    },
+    {
+      "from": "../reconx_arena",
+      "to": "backend/reconx_arena",
+      "filter": ["**/*", "!**/__pycache__/**", "!**/*.pyc"]
+    },
+    {
+      "from": "../config",
+      "to": "backend/config"
+    },
+    {
+      "from": "../targets",
+      "to": "backend/targets"
+    },
+    {
+      "from": "../pyproject.toml",
+      "to": "backend/pyproject.toml"
+    }
+  ],
+  "linux": {
+    "category": "Development",
+    "target": [
+      {
+        "target": "AppImage",
+        "arch": ["x64"]
+      },
+      {
+        "target": "tar.gz",
+        "arch": ["x64"]
+      }
+    ]
+  },
+  "mac": {
+    "category": "public.app-category.developer-tools",
+    "target": [
+      {
+        "target": "dmg",
+        "arch": ["x64", "arm64"]
+      },
+      {
+        "target": "zip",
+        "arch": ["x64", "arm64"]
+      }
+    ]
+  },
+  "win": {
+    "target": [
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      },
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ]
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true
+  }
+}
