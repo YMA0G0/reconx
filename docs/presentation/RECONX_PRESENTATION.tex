@@ -1,0 +1,612 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{hyperref}
+
+% --- Color Palette ---
+\definecolor{BgNavy}{HTML}{0B1930}
+\definecolor{CardDark}{HTML}{111827}
+\definecolor{CardAlt}{HTML}{17233B}
+\definecolor{BorderSlate}{HTML}{2A3B5C}
+\definecolor{AccentSky}{HTML}{38BDF8}
+\definecolor{AccentTeal}{HTML}{0D9488}
+\definecolor{AccentAmber}{HTML}{F59E0B}
+\definecolor{TextLight}{HTML}{F1F5F9}
+\definecolor{TextMuted}{HTML}{94A3B8}
+
+% --- Beamer Theme Setup ---
+\usetheme{default}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{headline}{}
+
+\setbeamercolor{background canvas}{bg=BgNavy}
+\setbeamercolor{normal text}{fg=TextLight}
+\setbeamercolor{frametitle}{fg=AccentSky,bg=BgNavy}
+\setbeamercolor{title}{fg=TextLight}
+\setbeamercolor{subtitle}{fg=AccentSky}
+\setbeamercolor{author}{fg=TextMuted}
+\setbeamercolor{date}{fg=TextMuted}
+\setbeamercolor{itemize item}{fg=AccentSky}
+\setbeamercolor{itemize subitem}{fg=AccentTeal}
+\setbeamercolor{block title}{fg=BgNavy,bg=AccentSky}
+\setbeamercolor{block body}{fg=TextLight,bg=CardDark}
+
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamerfont{title}{size=\huge,series=\bfseries}
+\setbeamerfont{subtitle}{size=\large}
+
+\setbeamertemplate{frametitle}{
+  \vspace{0.35em}
+  \begin{beamercolorbox}[wd=\paperwidth,leftskip=0.8cm,rightskip=0.8cm]{frametitle}
+    \usebeamerfont{frametitle}\insertframetitle
+    \par\vspace{0.25em}
+    {\color{BorderSlate}\rule{\dimexpr\paperwidth-1.6cm\relax}{0.6pt}}
+  \end{beamercolorbox}
+}
+
+\setbeamertemplate{footline}{
+  \begin{beamercolorbox}[wd=\paperwidth,ht=2.2ex,dp=1.2ex,leftskip=0.8cm,rightskip=0.8cm]{author}
+    \color{TextMuted}\scriptsize
+    ReconX Technical Presentation \hfill
+    {\color{AccentSky}\insertsectionhead} \hfill
+    \insertframenumber\,/\,\inserttotalframenumber
+  \end{beamercolorbox}
+}
+
+% --- Reusable Card Macro ---
+\newcommand{\RoleCard}[4]{%
+  % #1: accent color, #2: badge text, #3: title, #4: body
+  \begin{tikzpicture}
+    \node[
+      draw=#1,
+      line width=1.1pt,
+      fill=CardDark,
+      rounded corners=5pt,
+      inner sep=8pt,
+      text width=\dimexpr\linewidth-18pt\relax,
+      align=left
+    ] (card) {%
+      {\scriptsize\bfseries\color{#1}#2}\\[2pt]
+      {\normalsize\bfseries\color{TextLight}#3}\\[4pt]
+      {\footnotesize\color{TextLight}#4}
+    };
+  \end{tikzpicture}%
+}
+
+\newcommand{\MetricBox}[3]{%
+  % #1: accent, #2: value, #3: label
+  \begin{tikzpicture}
+    \node[
+      draw=#1,
+      line width=1pt,
+      fill=CardDark,
+      rounded corners=4pt,
+      inner sep=6pt,
+      minimum height=1.55cm,
+      text width=\dimexpr\linewidth-14pt\relax,
+      align=center
+    ] {%
+      {\Large\bfseries\color{#1}#2}\\[2pt]
+      {\scriptsize\color{TextMuted}#3}
+    };
+  \end{tikzpicture}%
+}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=AccentSky,
+  urlcolor=AccentAmber
+}
+
+\tikzset{
+  archbox/.style={draw=#1,fill=CardDark,rounded corners=4pt,line width=1pt,minimum width=2.8cm,minimum height=1.05cm,align=center,font=\scriptsize\color{TextLight}},
+  archarr/.style={-{Stealth[length=2.2mm]},thick,color=AccentSky},
+  mininode/.style={draw=#1,fill=CardAlt,rounded corners=3pt,inner sep=4.5pt,font=\scriptsize\color{TextLight}},
+  miniarr/.style={-{Stealth[length=2mm]},thick,color=#1},
+  ctapnode/.style={draw=#1,fill=CardAlt,rounded corners=3pt,inner sep=4.5pt,font=\scriptsize\color{TextLight},minimum width=3.1cm,align=center}
+}
+
+\title{ReconX: Evidence-Driven Binary Reconstruction}
+\subtitle{Architecture, Multi-Arm Evaluation, Deep RE Integration \& 3D Desktop Visualization}
+\author{ReconX Engineering \& Research}
+\date{Main Branch (\texttt{5f40aad})}
+
+\begin{document}
+
+% ============================================================================
+% SLIDE 1: Title
+% ============================================================================
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[BgNavy] (current page.south west) rectangle (current page.north east);
+    \draw[AccentSky,line width=2pt] ([xshift=0.9cm,yshift=-0.9cm]current page.north west) -- ([xshift=-0.9cm,yshift=-0.9cm]current page.north east);
+    \draw[AccentTeal,line width=1pt] ([xshift=0.9cm,yshift=0.6cm]current page.south west) -- ([xshift=-0.9cm,yshift=0.6cm]current page.south east);
+  \end{tikzpicture}
+  \vspace{1.0cm}
+  \begin{center}
+    {\scriptsize\bfseries\color{AccentAmber}TECHNICAL OVERVIEW \& EXPERIMENTAL AUDIT}\\[0.5em]
+    {\usebeamerfont{title}\color{TextLight}\inserttitle}\\[0.5em]
+    {\usebeamerfont{subtitle}\color{AccentSky}\insertsubtitle}\\[1.4em]
+    \begin{columns}[T,onlytextwidth]
+      \begin{column}{0.23\textwidth}
+        \MetricBox{AccentSky}{98.4\%}{Arm B Mean (5 Targets)}
+      \end{column}
+      \begin{column}{0.23\textwidth}
+        \MetricBox{AccentTeal}{100\%}{Arm D \texttt{pktdec} (200 cases)}
+      \end{column}
+      \begin{column}{0.23\textwidth}
+        \MetricBox{AccentAmber}{0 LLM Calls}{CTAP Deterministic Planner}
+      \end{column}
+      \begin{column}{0.23\textwidth}
+        \MetricBox{AccentSky}{3D + ACL}{Real-Time Desktop Lab}
+      \end{column}
+    \end{columns}
+    \vspace{1.3em}
+    {\footnotesize\color{TextMuted}\insertauthor \quad $\bullet$ \quad \insertdate}
+  \end{center}
+\end{frame}
+
+% ============================================================================
+% SLIDE 2: Problem Statement & Motivation
+% ============================================================================
+\section{Motivation}
+\begin{frame}{Problem Statement \& Motivation}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \RoleCard{AccentSky}{CHALLENGE}{Why Binary Reconstruction Is Hard}{%
+        \begin{itemize}\setlength{\itemsep}{4pt}
+          \item Stripped binaries lack source symbols, types, and high-level control-flow intent.
+          \item Pure static decompilation often misses runtime invariants and edge-case semantics.
+          \item Pure black-box fuzzing/I/O fails when branches depend on magic bytes or protocol framing.
+          \item Unverified LLM code synthesis hallucinates behavior without executable differential checks.
+        \end{itemize}
+      }
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \RoleCard{AccentTeal}{RECONX APPROACH}{Closed-Loop Differential Reconstruction}{%
+        \begin{itemize}\setlength{\itemsep}{4pt}
+          \item Treat a compiled reference binary as an executable \textbf{Reference Oracle}.
+          \item Synthesize a standalone C11 candidate and compile it in a strict sandbox.
+          \item Run \textbf{Differential Testing} across held-out cases to harvest exact counterexamples.
+          \item Isolate variables cleanly across Experimental Arms (A/B/C/D) with SQLite ledger tracking.
+        \end{itemize}
+      }
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 3: System Architecture
+% ============================================================================
+\section{Architecture}
+\begin{frame}{System Architecture: Core Pipeline}
+  \begin{center}
+    \begin{tikzpicture}[node distance=0.7cm and 1.15cm]
+      \node[archbox=AccentAmber] (oracle) {\textbf{Reference Oracle}\\ \texttt{TargetOracle} (\texttt{build/bin/*})};
+      \node[archbox=AccentSky,right=of oracle] (orch) {\textbf{Orchestrator}\\ \texttt{arms.py}, \texttt{runner.py}};
+      \node[archbox=AccentTeal,right=of orch] (impl) {\textbf{Implementer (LLM)}\\ \texttt{prompts.py}, \texttt{backend.py}};
+      \node[archbox=AccentSky,below=0.85cm of impl] (comp) {\textbf{Compiler \& Sandbox}\\ \texttt{gcc -O1 -std=c11}};
+      \node[archbox=AccentAmber,left=of comp] (diff) {\textbf{Differential Tester}\\ \texttt{diff.py::diff\_test}};
+      \node[archbox=AccentTeal,left=of diff] (ledger) {\textbf{Ledger \& Artifacts}\\ \texttt{ledger.sqlite}, \texttt{counterexamples/}};
+
+      \draw[archarr] (oracle) -- node[above,font=\tiny\color{TextMuted}]{I/O traces} (orch);
+      \draw[archarr] (orch) -- node[above,font=\tiny\color{TextMuted}]{prompt + spec} (impl);
+      \draw[archarr] (impl) -- node[right,font=\tiny\color{TextMuted}]{C11 source} (comp);
+      \draw[archarr] (comp) -- node[above,font=\tiny\color{TextMuted}]{candidate bin} (diff);
+      \draw[archarr] (oracle.south) |- ([yshift=0.22cm]diff.north) -- (diff.north);
+      \draw[archarr] (diff) -- node[above,font=\tiny\color{TextMuted}]{scores / CE} (ledger);
+      \draw[archarr,color=AccentAmber] (ledger.north east) -- node[above,sloped,font=\tiny\color{TextMuted}]{refine loop} (orch.south west);
+    \end{tikzpicture}
+  \end{center}
+  \vspace{0.2cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.32\textwidth}
+      \RoleCard{AccentSky}{DETERMINISTIC CORE}{Reproducible Harness}{%
+        Orchestrator, Oracle, Compiler, Sandbox, and Diff Tester are 100\% deterministic Python/C.
+      }
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \RoleCard{AccentTeal}{SANDBOX LIMITS}{Strict Execution Bounds}{%
+        \texttt{timeout=2s}, \texttt{mem=512MB}, \texttt{out\_cap=1MB} per binary invocation.
+      }
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \RoleCard{AccentAmber}{STORAGE}{Full Provenance}{%
+        Every run, round, candidate, and counterexample is logged in \texttt{ledger.sqlite}.
+      }
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 4: Experimental Arms Overview
+% ============================================================================
+\section{Experimental Arms}
+\begin{frame}{Experimental Arms: Controlled Ablations}
+  \begin{table}
+    \centering
+    \scriptsize
+    \begin{tabular}{@{}lllll@{}}
+      \toprule
+      \textbf{\color{AccentSky}Arm} & \textbf{\color{AccentSky}Condition} & \textbf{\color{AccentSky}Analyst Role} & \textbf{\color{AccentSky}Deep RE Tools} & \textbf{\color{AccentSky}Primary Purpose} \\
+      \midrule
+      \textbf{Arm A} & Baseline & Absent & None & Minimal black-box baseline \\
+      \textbf{Arm B} & Black-Box + Refine & \textbf{Absent} & None & I/O + counterexample loop \\
+      \textbf{Arm C} & Spec + Analyst & \texttt{recon-delta-v2} & Limited & Spec via \texttt{effective\_spec} \\
+      \textbf{Arm D} & Exploratory + RE & \texttt{agt-analyst} & \texttt{objdump}, \texttt{extract\_strings()} & Tool-assisted + CTAP runtime \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  \vspace{0.35em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \RoleCard{AccentAmber}{CRITICAL DISTINCTION}{Arm B vs.\ Arm D}{%
+        \textbf{Arm B} is strictly black-box (I/O observations + counterexamples, no Analyst, no Deep RE). \textbf{Arm D} is a separate exploratory condition with static RE evidence and CTAP orchestration.
+      }
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \RoleCard{AccentSky}{BACKENDS}{Real LLM vs.\ MockBackend}{%
+        Real experiments run via \texttt{pi\_backend.py} / \texttt{backend.py}. UI/CI verification uses \texttt{MockBackend} (\texttt{Mock (safe)}) with deterministic synthetic outputs—never conflated with LLM scores.
+      }
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 5: Agent Roles (1/4) - Implementer & Analyst (2 Roles)
+% ============================================================================
+\section{Agent Roles}
+\begin{frame}{Agent Roles (1/4): LLM Synthesis \& Spec Analysis}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \RoleCard{AccentSky}{AI ROLE 1}{Implementer}{%
+        \textbf{Files:} \texttt{src/reconx/prompts.py}, \texttt{backend.py}, \texttt{pi\_backend.py}\\
+        \textbf{Responsibility:} Synthesizes and refines standalone C11 code.\\
+        \textbf{Inputs:} Target spec/examples, counterexamples, and (in Arm D) RE evidence.\\
+        \textbf{Outputs:} Candidate C11 source file for compilation.\\
+        \textbf{Interaction:} Invoked by Orchestrator per round; receives diff failures to repair.
+      }
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \RoleCard{AccentTeal}{AI ROLE 2}{Analyst (Arm C / D Only)}{%
+        \textbf{Files:} \texttt{recon-delta-v2}, \texttt{ctx.effective\_spec}\\
+        \textbf{Responsibility:} Distills structural specs and behavioral hypotheses.\\
+        \textbf{Inputs:} Observations, static RE artifacts (Arm D), and prior deltas.\\
+        \textbf{Outputs:} Updated \texttt{ctx.effective\_spec} consumed by Implementer.\\
+        \textbf{Interaction:} \textbf{Explicitly absent in Arm B}; bridges raw evidence and code synthesis.
+      }
+    \end{column}
+  \end{columns}
+  \vspace{0.3em}
+  \begin{center}
+    \begin{tikzpicture}
+      \node[mininode=AccentAmber] (orch) {Orchestrator};
+      \node[mininode=AccentTeal,right=1.4cm of orch] (ana) {Analyst (Arm C/D)};
+      \node[mininode=AccentSky,right=1.6cm of ana] (imp) {Implementer};
+      \node[mininode=AccentAmber,right=1.4cm of imp] (comp) {Compiler};
+      \draw[miniarr=AccentSky] (orch) -- node[above,font=\tiny\color{TextMuted}]{evidence} (ana);
+      \draw[miniarr=AccentSky] (ana) -- node[above,font=\tiny\color{TextMuted}]{\texttt{effective\_spec}} (imp);
+      \draw[miniarr=AccentSky] (imp) -- node[above,font=\tiny\color{TextMuted}]{C11 code} (comp);
+    \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+% ============================================================================
+% SLIDE 6: Agent Roles (2/4) - Orchestrator & Reference Oracle (2 Roles)
+% ============================================================================
+\begin{frame}{Agent Roles (2/4): Deterministic Control \& Ground Truth}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \RoleCard{AccentAmber}{DETERMINISTIC ROLE 3}{Orchestrator}{%
+        \textbf{Files:} \texttt{src/reconx/arms.py}, \texttt{runner.py}, \texttt{ledger.sqlite}\\
+        \textbf{Responsibility:} Controls round lifecycle, arm routing, and state persistence.\\
+        \textbf{Inputs:} Arm config, target metadata, backend responses, diff results.\\
+        \textbf{Outputs:} Round prompts, SQLite ledger records, final evaluation metrics.\\
+        \textbf{Interaction:} Coordinates Oracle, Implementer, Analyst, Compiler, and Diff Tester.
+      }
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \RoleCard{AccentTeal}{DETERMINISTIC ROLE 4}{Reference Oracle}{%
+        \textbf{Files:} \texttt{src/reconx/targets.py::TargetOracle}, \texttt{build/bin/*}\\
+        \textbf{Responsibility:} Executes the ground-truth compiled reference binary.\\
+        \textbf{Inputs:} Test-case stdin/argv inputs (initial, refinement, held-out).\\
+        \textbf{Outputs:} Exact stdout, stderr, exit code, and execution status.\\
+        \textbf{Interaction:} Supplies ground-truth outputs to Orchestrator and Differential Tester.
+      }
+    \end{column}
+  \end{columns}
+  \vspace{0.2em}
+  \begin{center}
+    \begin{tikzpicture}
+      \node[mininode=AccentAmber] (orch) {Orchestrator};
+      \node[mininode=AccentTeal,right=1.6cm of orch] (ora) {Reference Oracle};
+      \node[mininode=AccentSky,right=1.6cm of ora] (diff) {Differential Tester};
+      \draw[miniarr=AccentAmber] (orch) -- node[above,font=\tiny\color{TextMuted}]{test inputs} (ora);
+      \draw[miniarr=AccentAmber] (ora) -- node[above,font=\tiny\color{TextMuted}]{ground-truth I/O} (diff);
+      \draw[miniarr=AccentAmber] (diff.south) |- ([yshift=-0.28cm]ora.south) -| node[below,pos=0.25,font=\tiny\color{TextMuted}]{pass rate + counterexamples} (orch.south);
+    \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+% ============================================================================
+% SLIDE 7: Agent Roles (3/4) - Differential Tester & Compiler/Sandbox (2 Roles)
+% ============================================================================
+\begin{frame}{Agent Roles (3/4): Differential Testing \& Sandboxed Build}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \RoleCard{AccentSky}{DETERMINISTIC ROLE 5}{Differential Tester}{%
+        \textbf{Files:} \texttt{src/reconx/diff.py::diff\_test}, \texttt{counterexamples/}\\
+        \textbf{Responsibility:} Compares candidate behavior against Reference Oracle.\\
+        \textbf{Inputs:} Compiled candidate binary, Oracle outputs, test suite.\\
+        \textbf{Outputs:} Pass/fail score and minimized counterexample artifacts.\\
+        \textbf{Interaction:} Feeds exact mismatch cases back to Orchestrator for next round.
+      }
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \RoleCard{AccentAmber}{DETERMINISTIC ROLE 6}{Compiler \& Sandbox Runtime}{%
+        \textbf{Files:} \texttt{src/reconx/candidate.py}, \texttt{observe.py}\\
+        \textbf{Responsibility:} Safely builds and runs untrusted candidate C11 code.\\
+        \textbf{Inputs:} Generated C11 source and test input payloads.\\
+        \textbf{Outputs:} Compiled binary or compiler diagnostics; bounded runtime I/O.\\
+        \textbf{Interaction:} Enforces \texttt{gcc -O1 -std=c11}, \texttt{timeout=2s}, \texttt{mem=512MB}, \texttt{out\_cap=1MB}.
+      }
+    \end{column}
+  \end{columns}
+  \vspace{0.2em}
+  \begin{center}
+    \begin{tikzpicture}
+      \node[mininode=AccentSky] (imp) {Implementer};
+      \node[mininode=AccentAmber,right=1.6cm of imp] (comp) {Compiler \& Sandbox};
+      \node[mininode=AccentSky,right=1.6cm of comp] (diff) {Differential Tester};
+      \draw[miniarr=AccentTeal] (imp) -- node[above,font=\tiny\color{TextMuted}]{C11} (comp);
+      \draw[miniarr=AccentTeal] (comp) -- node[above,font=\tiny\color{TextMuted}]{bounded exec} (diff);
+      \draw[miniarr=AccentAmber] (comp.south) -- ++(0,-0.28) -| node[below,pos=0.25,font=\tiny\color{TextMuted}]{compile error feedback} (imp.south);
+    \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+% ============================================================================
+% SLIDE 8: Agent Roles (4/4) - Remaining Exploratory Arm D Role (1 Role)
+% ============================================================================
+\begin{frame}{Agent Roles (4/4): Exploratory Arm D CTAP \& Tool Agents}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.56\textwidth}
+      \RoleCard{AccentTeal}{EXPLORATORY ROLE 7 (ARM D)}{Deterministic CTAP Agents \& Tool Agents}{%
+        \textbf{Files:} \texttt{agent\_runtime.py}, \texttt{tool\_agents.py}\\
+        \textbf{Sub-Agents:} \texttt{agt-static}, \texttt{agt-probe}, \texttt{agt-analyst}, \texttt{agt-implement}, \texttt{agt-repair}\\
+        \textbf{Responsibility:} Coordinates static RE inspection, probing, analysis, synthesis, and repair via \texttt{ActionPool} + \texttt{Planner}.\\
+        \textbf{Key Property:} \texttt{Planner} operates with \textbf{0 LLM calls} (deterministic state machine); \texttt{tool\_agents.py} executes RE tools (\texttt{objdump}, \texttt{extract\_strings()}) and surfaces structured evidence to the LLM roles.
+      }
+    \end{column}
+    \begin{column}{0.40\textwidth}
+      \begin{center}
+        \begin{tikzpicture}
+          \node[ctapnode=AccentAmber] (plan) {\textbf{CTAP Planner} (0 LLM calls)};
+          \node[ctapnode=AccentTeal,below=0.4cm of plan] (stat) {\texttt{agt-static} + \texttt{agt-probe}};
+          \node[ctapnode=AccentSky,below=0.4cm of stat] (ana) {\texttt{agt-analyst} $\rightarrow$ \texttt{agt-implement}};
+          \node[ctapnode=AccentAmber,below=0.4cm of ana] (rep) {\texttt{agt-repair} (loop)};
+          \draw[miniarr=AccentTeal] (plan) -- (stat);
+          \draw[miniarr=AccentTeal] (stat) -- (ana);
+          \draw[miniarr=AccentTeal] (ana) -- (rep);
+        \end{tikzpicture}
+      \end{center}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 9: Deep RE Integration (Arm D)
+% ============================================================================
+\section{Deep RE Integration}
+\begin{frame}{Deep Reverse-Engineering Integration (Arm D)}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \RoleCard{AccentTeal}{EXECUTED RE TOOLS}{Verified Tooling in Arm D \texttt{pktdec}}{%
+        \begin{itemize}\setlength{\itemsep}{4pt}
+          \item \texttt{objdump}: Disassembly of target binary sections and control-flow instructions.
+          \item \texttt{extract\_strings()}: Extraction of embedded string constants, format strings, and protocol literals.
+          \item Tool outputs are captured deterministically by \texttt{tool\_agents.py} and injected into structured prompts.
+        \end{itemize}
+      }
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \RoleCard{AccentAmber}{ACCURACY AUDIT}{What Was NOT Installed / Executed}{%
+        \begin{itemize}\setlength{\itemsep}{4pt}
+          \item \textbf{Ghidra} (\texttt{ghidra\_headless}): Not installed / not executed.
+          \item \textbf{Rizin / radare2}: Not installed / not executed.
+          \item All claims about Arm D RE evidence strictly reflect \texttt{objdump} and \texttt{extract\_strings()} outputs only.
+        \end{itemize}
+      }
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 10: Historical Arm B Benchmark (98.4%)
+% ============================================================================
+\section{Results}
+\begin{frame}{Historical Arm B Benchmark (Black-Box Baseline)}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.52\textwidth}
+      \RoleCard{AccentSky}{ARM B RESULTS}{98.4\% Mean Across 5 C Targets}{%
+        \begin{itemize}\setlength{\itemsep}{5pt}
+          \item \textbf{Condition:} Arm B (Black-Box + Counterexample Refinement; no Analyst, no Deep RE).
+          \item \textbf{Aggregate Score:} \textbf{98.4\%} mean pass rate across 5 C targets.
+          \item \textbf{\texttt{pktdec} Target:} \textbf{100\%} on 200 held-out test cases.
+          \item \textbf{Significance:} Demonstrates that iterative differential counterexamples alone solve complex targets when model capability and context align.
+        \end{itemize}
+      }
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \begin{center}
+        \begin{tikzpicture}[xscale=0.85,yscale=0.85]
+          \draw[BorderSlate,thin] (0,0) -- (5.2,0);
+          \draw[BorderSlate,thin] (0,0) -- (0,4.2);
+          \node[left,font=\tiny\color{TextMuted}] at (0,0) {0\%};
+          \node[left,font=\tiny\color{TextMuted}] at (0,2) {50\%};
+          \node[left,font=\tiny\color{TextMuted}] at (0,4) {100\%};
+          % Bars
+          \fill[AccentSky] (0.6,0) rectangle (2.1,3.936);
+          \node[above,font=\scriptsize\bfseries\color{AccentSky}] at (1.35,3.95) {98.4\%};
+          \node[below,font=\scriptsize\color{TextLight},align=center] at (1.35,-0.1) {Arm B Mean\\(5 Targets)};
+
+          \fill[AccentTeal] (3.0,0) rectangle (4.5,4.0);
+          \node[above,font=\scriptsize\bfseries\color{AccentTeal}] at (3.75,4.02) {100\%};
+          \node[below,font=\scriptsize\color{TextLight},align=center] at (3.75,-0.1) {Arm B \texttt{pktdec}\\(200 cases)};
+        \end{tikzpicture}
+      \end{center}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 11: Arm D pktdec Experiment & Model Attribution
+% ============================================================================
+\begin{frame}{Arm D \texttt{pktdec} Experiment \& Transparent Model Attribution}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.52\textwidth}
+      \RoleCard{AccentTeal}{ARM D PKTDEC}{68\% $\rightarrow$ 100\% (200 Held-Out Cases)}{%
+        \begin{itemize}\setlength{\itemsep}{4pt}
+          \item \textbf{Scope:} 200 held-out cases on \texttt{pktdec} only (not a 5-target sweep).
+          \item \textbf{Progression:} Initial candidate scored \textbf{68\%}; refinement with counterexamples + RE evidence reached \textbf{100\%}.
+          \item \textbf{RE Evidence:} \texttt{objdump} disassembly + \texttt{extract\_strings()} literals.
+        \end{itemize}
+      }
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \RoleCard{AccentAmber}{MODEL ATTRIBUTION}{Failover Audit (\texttt{bansosd})}{%
+        \begin{itemize}\setlength{\itemsep}{4pt}
+          \item \textbf{Actual Model:} \texttt{subq-savant-1.4-free} (NOT Nemotron 3.5).
+          \item \textbf{Cause:} \texttt{zen} endpoint returned HTTP 429, triggering automatic failover in \texttt{bansosd}.
+          \item \textbf{Integrity:} Reported transparently so Arm D results are never misattributed.
+        \end{itemize}
+      }
+    \end{column}
+  \end{columns}
+  \vspace{0.35em}
+  \begin{center}
+    \begin{tikzpicture}[xscale=1.0,yscale=0.55]
+      \draw[BorderSlate] (0,0) -- (10,0);
+      \fill[AccentAmber] (0,0.3) rectangle (6.8,1.1);
+      \node[right,font=\scriptsize\bfseries\color{AccentAmber}] at (6.9,0.7) {Initial Arm D \texttt{pktdec}: 68\%};
+      \fill[AccentTeal] (0,1.5) rectangle (10.0,2.3);
+      \node[right,font=\scriptsize\bfseries\color{AccentTeal}] at (10.1,1.9) {Refined Arm D \texttt{pktdec}: 100\%};
+    \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+% ============================================================================
+% SLIDE 12: Arm Comparison Summary Table
+% ============================================================================
+\begin{frame}{Experimental Results Comparison: Arm B vs.\ Arm D}
+  \begin{table}
+    \centering
+    \footnotesize
+    \begin{tabular}{@{}lll@{}}
+      \toprule
+      \textbf{\color{AccentSky}Dimension} & \textbf{\color{AccentSky}Historical Arm B} & \textbf{\color{AccentTeal}Arm D (\texttt{pktdec})} \\
+      \midrule
+      \textbf{Target Scope} & 5 C targets (\texttt{pktdec} = 100\%) & \texttt{pktdec} only (200 held-out cases) \\
+      \textbf{Analyst Role} & Absent & Active (\texttt{agt-analyst}) \\
+      \textbf{Deep RE Tools} & None (black-box I/O) & \texttt{objdump} + \texttt{extract\_strings()} \\
+      \textbf{Model / Routing} & Historical Arm B baseline & \texttt{subq-savant-1.4-free} (\texttt{bansosd} 429 failover) \\
+      \textbf{Score} & \textbf{98.4\%} mean (5 targets) & \textbf{68\% $\rightarrow$ 100\%} (200 \texttt{pktdec} cases) \\
+      \textbf{Verification Mode} & Real LLM execution & Real LLM (distinct from \texttt{MockBackend}) \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  \vspace{0.3em}
+  \RoleCard{AccentSky}{KEY TAKEAWAY}{Apples-to-Apples Scientific Discipline}{%
+    Arm B and Arm D answer different questions: Arm B measures black-box counterexample refinement across 5 targets, while Arm D validates deterministic CTAP + static RE tool integration on \texttt{pktdec}.
+  }
+\end{frame}
+
+% ============================================================================
+% SLIDE 13: 3D Desktop Visualization & FIPA-ACL
+% ============================================================================
+\section{3D Desktop Lab}
+\begin{frame}{3D Desktop Visualization \& FIPA-ACL Telemetry}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.52\textwidth}
+      \begin{center}
+        \includegraphics[width=\linewidth,height=5.2cm,keepaspectratio]{../../desktop-3d/docs/visual-upgrade/after-upgrade.png}
+      \end{center}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \RoleCard{AccentSky}{DESKTOP-3D LAB}{Real-Time Multi-Agent Observability}{%
+        \begin{itemize}\setlength{\itemsep}{4pt}
+          \item Interactive 3D robotics lab (\texttt{Master}, \texttt{PC-1..3}, \texttt{CHARGER}, \texttt{Coder}, \texttt{Oracle}, \texttt{Tester}).
+          \item Live FIPA-ACL message stream (\texttt{fipa-acl.log}) and event timeline.
+          \item Safe local UI/E2E testing via \texttt{Mock (safe)} (\texttt{MockBackend}) without spending API credits.
+        \end{itemize}
+      }
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 14: Live Demo Slide (Mandatory)
+% ============================================================================
+\section{Live Demo}
+\begin{frame}{Live Demo: Real-Desktop Arm D Deep RE Session}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.54\textwidth}
+      \begin{center}
+        \href{https://github.com/YMA0G0/reconx/blob/main/desktop-3d/docs/verification/arm-d-deep-re-focused.mp4}{%
+          \includegraphics[width=\linewidth,height=5.1cm,keepaspectratio]{../../desktop-3d/docs/screenshots/e2e-evaluated.png}%
+        }
+        \\[3pt]
+        {\scriptsize\color{AccentAmber}\href{https://github.com/YMA0G0/reconx/blob/main/desktop-3d/docs/verification/arm-d-deep-re-focused.mp4}{\underline{Watch Video: \texttt{arm-d-deep-re-focused.mp4} (Click to Open)}}}
+      \end{center}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \RoleCard{AccentTeal}{VERIFIED RECORDING}{Session Metadata}{%
+        \begin{itemize}\setlength{\itemsep}{4pt}
+          \item \textbf{Artifact:} \texttt{desktop-3d/docs/verification/}\\\texttt{arm-d-deep-re-focused.mp4}
+          \item \textbf{Duration:} \texttt{77.0s}
+          \item \textbf{Resolution / FPS:} \texttt{1920x1080} @ \texttt{30 fps}
+          \item \textbf{File Size:} \texttt{7.5 MB}
+          \item \textbf{Preview Frame:} \texttt{e2e-evaluated.png} (\texttt{RunSummaryCard}, \texttt{fipa-acl.log}, \texttt{ACL (38)}).
+        \end{itemize}
+      }
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 15: Limitations, Lessons Learned & Future Work
+% ============================================================================
+\section{Conclusion}
+\begin{frame}{Limitations, Lessons Learned \& Future Work}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \RoleCard{AccentAmber}{LIMITATIONS \& LESSONS}{Observed Engineering Constraints}{%
+        \begin{itemize}\setlength{\itemsep}{4pt}
+          \item \textbf{Provider Failover:} Rate limits (HTTP 429) can silently route requests to fallback models unless explicitly audited.
+          \item \textbf{Scope Boundaries:} Arm D Deep RE is currently verified on \texttt{pktdec} (200 cases), not yet all 5 targets.
+          \item \textbf{RE Coverage:} Only \texttt{objdump} + \texttt{extract\_strings()} were executed; Ghidra/Rizin remain unintegrated.
+        \end{itemize}
+      }
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \RoleCard{AccentTeal}{FUTURE WORK}{Next Milestones}{%
+        \begin{itemize}\setlength{\itemsep}{4pt}
+          \item Extend Arm D Deep RE evaluation across all 5 benchmark targets with pinned model routing.
+          \item Integrate headless decompiler/CFG backends (Ghidra/Rizin) into \texttt{tool\_agents.py}.
+          \item Expand 3D Desktop live telemetry for multi-round counterexample diffs and token attribution.
+        \end{itemize}
+      }
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}

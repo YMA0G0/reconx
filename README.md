@@ -230,6 +230,7 @@ tests/              pytest suite (cross-platform containment, Phase 1-6
 
 ## Documentation & Verification
 
+- **Technical Presentation (PDF & LaTeX):** [`docs/presentation/RECONX_PRESENTATION.pdf`](docs/presentation/RECONX_PRESENTATION.pdf) ([LaTeX source](docs/presentation/RECONX_PRESENTATION.tex))
 - **Technical Report (PDF & LaTeX):** [`docs/reports/RECONX_TECHNICAL_REPORT.pdf`](docs/reports/RECONX_TECHNICAL_REPORT.pdf) ([LaTeX source](docs/reports/RECONX_TECHNICAL_REPORT.tex))
 - **Architecture & Data Flow:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/DATA_FLOW.md`](docs/DATA_FLOW.md), [`docs/AGENT_WORKFLOW.md`](docs/AGENT_WORKFLOW.md)
 - **Experiment Design:** [`docs/EXPERIMENT_DESIGN.md`](docs/EXPERIMENT_DESIGN.md)
